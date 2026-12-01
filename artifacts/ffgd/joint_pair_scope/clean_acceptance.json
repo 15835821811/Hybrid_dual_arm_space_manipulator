@@ -1,0 +1,114 @@
+{
+  "passed": true,
+  "standalone_source": "E:\\diffusion_纠正\\tmp\\ffgd-joint-pair-clean-20261130",
+  "reference_run": "E:\\diffusion_纠正\\ffgd-unified-dev\\artifacts\\ffgd\\runs\\20261130T144608_planning_1d9196",
+  "command": [
+    "E:\\diffusion_纠正\\tmp\\ffgd-reproduction-audit-cpu\\Scripts\\python.exe",
+    "-m",
+    "ffgd.cli",
+    "workflow",
+    "--config",
+    "configs/reproduce_joint_pair.json",
+    "--task",
+    "example/problem.json"
+  ],
+  "task_id": "joint_pair_84219_000008",
+  "seed": 84611,
+  "maximum_control_difference_rad": 0.0,
+  "replay_status": "PASSED",
+  "checkpoint_sha256": "16c6d725151b2872df3d9489c15a5cdaaee3ab4c524c9ecacda88fb6b380d31e",
+  "public_problem_sha256": "a9df7e0a085236bd5de279048de1eddbbc9b455e029a63d0d4d5624d699f84b2",
+  "plan_validation": {
+    "status": "PLAN_VALID",
+    "input_hash": "a59414785ae81745470c0ac37d5fd890a384c98c3daef43ec85ce09c5dff88de",
+    "gates": {
+      "initial_boundary": true,
+      "boundary": true,
+      "q17": true,
+      "q67": true,
+      "velocity": true,
+      "acceleration": true,
+      "propagation_and_refinement": true,
+      "geometry": true,
+      "actuator": true,
+      "unactuated_equation": true,
+      "task": true,
+      "world_momentum": true
+    },
+    "max_reference_velocity_ratio": 0.13797235516865491,
+    "max_reference_acceleration_ratio": 0.08623324724921803,
+    "intervals": 553,
+    "next_required_intervals": null,
+    "geometry_step_m": 0.0019870046225813984,
+    "propagation_volume_error_m": 7.455000171694776e-08,
+    "native_propagation_mass_calls": 3524,
+    "failures": [],
+    "minimum_clearance": 0.008463684196346409,
+    "minimum_continuum_clearance": 0.026780440773615053,
+    "minimum_geometry_location": {
+      "time": 0.0,
+      "pair": [
+        146,
+        150
+      ],
+      "geom_names": [
+        "collision_0070",
+        "collision_0072"
+      ]
+    },
+    "max_nominal_torque_ratio": 0.013108539642919706,
+    "base_residual": 5.022024462952857e-16,
+    "task_errors": [
+      {
+        "time": 8.0,
+        "tip": 0,
+        "position_m": 0.0012590747383008922,
+        "rotation_rad": 0.0071235226713979236,
+        "passed": true
+      },
+      {
+        "time": 8.0,
+        "tip": 1,
+        "position_m": 0.001542811614096115,
+        "rotation_rad": 0.006417908423783558,
+        "passed": true
+      }
+    ],
+    "continuous_time_collision_proof": false,
+    "grid_points": 554,
+    "output_candidate_hash": "07247c7aadb77a3e56edb31f0aee586480b7be9a70aa4aa079a512357b53d722",
+    "momentum_linear": 5.236106995141289e-16,
+    "momentum_angular": 6.502376095929848e-16,
+    "maximum_base_translation_m": 0.004964426579016097,
+    "maximum_base_rotation_rad": 0.04339297252952888,
+    "native_geometry_distance_queries": 66540,
+    "native_actuation_mass_calls": 554,
+    "input_unchanged": true
+  },
+  "stages": {
+    "plan": {
+      "status": "PASSED",
+      "exit_code": 0,
+      "run": "E:\\diffusion_纠正\\tmp\\ffgd-joint-pair-clean-20261130\\artifacts\\ffgd\\runs\\20261130T151352_planning_e021e8",
+      "id": "20261130T151352_planning_e021e8"
+    },
+    "validate": {
+      "status": "PASSED",
+      "exit_code": 0,
+      "run": "E:\\diffusion_纠正\\tmp\\ffgd-joint-pair-clean-20261130\\artifacts\\ffgd\\runs\\20261130T151420_independent_validation_6b2321",
+      "id": "20261130T151420_independent_validation_6b2321"
+    },
+    "execute": {
+      "status": "PASSED",
+      "exit_code": 0,
+      "run": "E:\\diffusion_纠正\\tmp\\ffgd-joint-pair-clean-20261130\\artifacts\\ffgd\\runs\\20261130T151427_selected_execution_a24707",
+      "id": "20261130T151427_selected_execution_a24707"
+    },
+    "replay": {
+      "status": "PASSED",
+      "exit_code": 0,
+      "run": "E:\\diffusion_纠正\\tmp\\ffgd-joint-pair-clean-20261130\\artifacts\\ffgd\\runs\\20261130T151620_independent_replay_ef6ba6",
+      "id": "20261130T151620_independent_replay_ef6ba6"
+    }
+  }
+}

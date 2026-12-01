@@ -42,18 +42,20 @@ def refine_physics(robot,snapshot,substeps):
 
 
 def track(robot,snapshot,candidate,output,profile,control_substeps=1,target_force_pulses=()):
-    from .propagation import native_momentum
+    from .propagation import native_momentum, native_subtree_momentum
     r=robot;m=r.model;data=r.restore(snapshot);geometry=Geometry(r);dt=m.opt.timestep
     if target_force_pulses and (np.any(data.xfrc_applied) or np.any(data.qfrc_applied)):raise ValueError('UNDECLARED_INITIAL_FORCE_WITH_PROTOCOL')
     if type(control_substeps) is not int or control_substeps not in (1,2,4):raise ValueError('UNSUPPORTED_PHYSICS_SUBSTEPS')
     steps=int(round(candidate.duration/dt))
     if abs(steps*dt-candidate.duration)>1e-10:raise ValueError('duration is not integral native steps')
     if steps%control_substeps:raise ValueError('duration is not integral control periods')
-    states=[];raws=[];controls=[];forces=[];external=[];momentum=[];clearance=[];residual=[];tracking=[]
+    states=[];raws=[];controls=[];forces=[];external=[];momentum=[];clearance=[];continuum_clearance=[];base_poses=[];residual=[];tracking=[]
     status='FINISHED';initial_H=native_momentum(r,data);selected_hash=candidate.identity
+    checkpoint_stride=max(500,(steps+15)//16)
     def recorded_bundle():
         return dict(states=np.asarray(states),ctrl=np.asarray(controls),raw_torque=np.asarray(raws),qfrc_applied=np.asarray(forces),
                     xfrc_applied=np.asarray(external),momentum_residual=np.asarray(momentum),clearance=np.asarray(clearance),
+                    continuum_clearance=np.asarray(continuum_clearance),base_pose=np.asarray(base_poses),
                     manifold_residual=np.asarray(residual),tracking_q67=np.asarray(tracking),
                     initial_state=snapshot.state,mask=snapshot.mask,control_points=candidate.control,duration=candidate.duration,
                     physics_dt=dt,control_substeps=control_substeps)
@@ -64,13 +66,15 @@ def track(robot,snapshot,candidate,output,profile,control_substeps=1,target_forc
     for i in range(steps+1):
         mujoco.mj_forward(m,data)
         states.append(r.snapshot(data).state.copy())
-        scan=geometry.native_scan(data);clearance.append(scan['minimum'])
-        momentum.append(native_momentum(r,data)-initial_H)
+        scan=geometry.native_scan(data,include_continuum=True);clearance.append(scan['minimum'])
+        continuum_clearance.append(scan['continuum_minimum'])
+        base_poses.append(data.qpos[r.base_qpos].copy())
+        momentum.append(native_subtree_momentum(r,data)-initial_H)
         low=data.qpos[r.qpos_ids];q17=r.Bplus@low
         residual.append(low-r.B@q17)
         q=basis(len(candidate.control),i*dt,candidate.duration)@candidate.control
         tracking.append(low-r.B@q)
-        if i%500==0:
+        if i%checkpoint_stride==0:
             checkpoint('execution_partial.npz')
             atomic_json(output/'execution_progress.json',dict(status='RUNNING',native_steps=len(controls),planned_steps=steps,candidate_hash=selected_hash))
         if status!='FINISHED':break
@@ -110,12 +114,14 @@ def track(robot,snapshot,candidate,output,profile,control_substeps=1,target_forc
                  controller='floating_ff_torque_pd_v1',physics_dt=dt,control_period=dt*control_substeps,control_substeps=control_substeps,
                  controller_updates=len(controls[::control_substeps]),state_writes_after_restore=0,geometry_safety='abort on exact native penetration at every physics substep',
                  min_clearance=float(min(clearance)),raw_torque_ratio=float(np.max(abs(bundle['raw_torque'])/r.spec.torque_limits)) if len(raws) else None,
+                 min_continuum_clearance=float(min(continuum_clearance)),
                  clipped_control_steps=int(np.count_nonzero(np.any(abs(bundle['raw_torque'])>r.spec.torque_limits,axis=1))) if len(raws) else 0,
                  safety_abort=status.startswith('SAFETY_ABORT'),task_based_cartesian_assist=False,
                  prescribed_target_force=bool(target_force_pulses),force_protocol='RAISED_COSINE_WORLD_FORCE_AT_TARGET_COM_MIDPOINT_INPUT' if target_force_pulses else None,
                  linear_momentum_residual=float(np.max(np.linalg.norm(bundle['momentum_residual'][:,:3],axis=1))),
                  angular_momentum_residual=float(np.max(np.linalg.norm(bundle['momentum_residual'][:,3:],axis=1))),
                  max_manifold_residual=float(np.max(abs(bundle['manifold_residual']))),max_joint_tracking=float(np.max(abs(bundle['tracking_q67']))))
+    summary.update(r.base_excursion(base_poses))
     (output/'execution.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
     assert candidate.identity==selected_hash
     return bundle,summary

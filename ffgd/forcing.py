@@ -39,15 +39,28 @@ def apply_native_target_force(robot,data,pulses,time):
     data.xfrc_applied[body,:3]=target_force(pulses,time)
 
 
+def target_translation(robot,pulses,times):
+    """Position and velocity increments from the prescribed COM force."""
+    times=np.asarray(times,dtype=float)
+    position=np.zeros(times.shape+(3,))
+    velocity=np.zeros_like(position)
+    body,_=target_indices(robot)
+    mass=float(robot.model.body_mass[body])
+    for pulse in pulses:
+        length=pulse.end-pulse.start
+        s=np.clip(times-pulse.start,0.,length)
+        w=2*np.pi/length
+        displacement=.25*s*s-(np.sin(w*s/2)/w)**2
+        coast=np.maximum(0.,times-pulse.end)*length*.5
+        impulse=.5*(s-np.sin(w*s)/w)
+        position+=(displacement+coast)[...,None]*pulse.peak_force/mass
+        velocity+=impulse[...,None]*pulse.peak_force/mass
+    return position,velocity
+
+
 def target_displacement(robot,pulses,time):
     """Closed-form translation due solely to the declared force since t=0."""
-    body,_=target_indices(robot);mass=float(robot.model.body_mass[body]);value=np.zeros(3)
-    for pulse in pulses:
-        length=pulse.end-pulse.start;s=float(np.clip(time-pulse.start,0.,length));w=2*np.pi/length
-        twice_integrated=.25*s*s+.5*(np.cos(w*s)-1)/(w*w)
-        coast=max(0.,time-pulse.end)*length*.5
-        value+=pulse.peak_force*(twice_integrated+coast)/mass
-    return value
+    return target_translation(robot,pulses,time)[0]
 
 
 def inspect_target_inputs(robot,bundle,pulses):

@@ -1,8 +1,4 @@
-"""Bounded serial experiment queue, not a programming agent or future chat.
-
-Wait for the identified existing data worker, run the three concrete M3 units,
-and stop at the first failure. Never relabel milestones or launch retries.
-"""
+"""Serial CLI workflows for application evaluation and prior experiments."""
 import argparse
 import hashlib
 import json
@@ -13,7 +9,54 @@ import subprocess
 import sys
 import time
 import psutil
-from .orchestration import ROOT,ORCH,atomic_json,utc,read_state
+from .orchestration import ROOT,ORCH,atomic_json,initialize,utc,read_state
+
+
+def run_application(planning_config, task, execution_config=None):
+    """Run four independent commands, passing only their saved output paths."""
+    planning_config=Path(planning_config).resolve(strict=True)
+    task=Path(task).resolve(strict=True)
+    default_execution=ROOT/'configs/ffgd/execution_substeps_v2.json'
+    execution_config=Path(execution_config or default_execution).resolve(strict=True)
+    if not (ORCH/'state.json').exists():
+        initialize()
+    stages={}
+
+    def invoke(name, *arguments):
+        command=[sys.executable,'-m','ffgd.cli',name,*map(str,arguments)]
+        print(f'FFGD {name}',file=sys.stderr,flush=True)
+        completed=subprocess.run(command,cwd=ROOT,capture_output=True,encoding='utf-8',errors='replace',
+                                 env=dict(os.environ,PYTHONUTF8='1'))
+        sys.stderr.write(completed.stderr)
+        # A stage may print progress records before its final run manifest.
+        manifest_start=completed.stdout.rfind('\n{')+1
+        try:
+            manifest=json.loads(completed.stdout[manifest_start:])
+            path=Path(manifest['run'])
+            status=manifest['status']
+            identity=manifest['id']
+        except (json.JSONDecodeError,KeyError,TypeError):
+            sys.stderr.write(completed.stdout)
+            stages[name]=dict(status='MISSING_RUN_MANIFEST',exit_code=completed.returncode)
+            return None
+        sys.stderr.write(completed.stdout[:manifest_start])
+        stages[name]=dict(status=status,exit_code=completed.returncode,run=str(path),id=identity)
+        if completed.returncode==0 and status=='PASSED':
+            return path
+        return None
+
+    plan=invoke('plan','--config',planning_config,'--task',task)
+    replay=None
+    if plan is not None:
+        selected=json.loads((plan/'planning_result.json').read_text(encoding='utf-8'))['selected_index']
+        validated=invoke('validate','--run',plan,'--unit',selected)
+        if validated is not None:
+            execution=invoke('execute','--run',plan,'--config',execution_config)
+            if execution is not None:
+                replay=invoke('replay','--run',execution)
+    passed=replay is not None
+    print(json.dumps(dict(passed=passed,stages=stages),indent=2,ensure_ascii=False))
+    return 0 if passed else 1
 
 
 def main():

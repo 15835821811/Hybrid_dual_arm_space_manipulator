@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import torch
 from ffgd.baselines.compare import optimize, nonlearned_initial
-from ffgd.diffusion import SamplingBudget
+from ffgd.diffusion import SamplingBudget, build_guidance_step
 from ffgd.trajectory import Boundary, BoundaryCodec
 from ffgd.architecture_guard import LegacySentinel, ArchitectureViolation
 
@@ -30,6 +30,38 @@ def test_nonlearned_initializations_preserve_only_public_boundaries():
     values=[nonlearned_initial(codec,np.array([.2,-.3]),np.array([2.,4.]),500+i,i) for i in range(5)]
     assert len({v.tobytes() for v in values})==5
     for z in values:assert np.max(abs(codec.A@codec.decode(z).ravel()-codec.b))<1e-10
+
+
+def test_late_control_update_matches_checkpoint_and_common_optimizer_coordinates():
+    physical = torch.tensor([.12, -.31, .4], dtype=torch.float64)
+    learned_scale = torch.tensor([.02, .37, .20], dtype=torch.float64)
+    common_scale = torch.full_like(learned_scale, learned_scale.square().mean().sqrt())
+    sampling = SamplingBudget(steps=3, guide_steps=3, trust_region='late_control',
+                              balance_terms=True, step_rule='polyak', step_size=.4,
+                              local_metric='instantaneous_multispace')
+
+    def energy(z):
+        task = (z - .05).square().sum()
+        joint = .25 * (z + .2).square().sum()
+        return dict(task=task, joint=joint, total=task + joint)
+
+    energy.weights = dict(task=1., joint=1.)
+
+    def update(mean, scale):
+        jacobian = torch.diag(scale)
+        regularizer = torch.eye(3, dtype=torch.float64) + .6 * jacobian.square()
+        step = build_guidance_step(sampling, energy, mean, scale, jacobian, regularizer,
+                                   lambda: (.5 * jacobian.square(), {}))
+        result = (physical - mean) / scale
+        for index in range(sampling.guide_steps):
+            result, trace, _ = step(result, index, .05)
+            assert trace[0]['accepted'] and trace[0]['trust_region'] == 'control'
+        return mean + scale * result
+
+    with_train_scaler = update(torch.tensor([.15, -.09, .1], dtype=torch.float64), learned_scale)
+    common = update(torch.zeros_like(physical), common_scale)
+    torch.testing.assert_close(with_train_scaler, common, atol=1e-13, rtol=0)
+    assert torch.linalg.vector_norm(common - physical) > .01
 
 
 def test_main_guard_rejects_already_imported_comparison_entry():

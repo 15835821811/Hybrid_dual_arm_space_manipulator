@@ -1,0 +1,116 @@
+{
+  "experiment": {
+    "schema": "ffgd_paper_joint_pair_test24_v1",
+    "seed": 967211,
+    "profile": "configs/ffgd/numerical_profile_v1.json",
+    "planning_config": "configs/ffgd/unified/plan_joint_pair_alignment.json",
+    "checkpoint": "artifacts/ffgd/runs/20261130T143529_training_d438bf/best.pt",
+    "checkpoint_sha256": "16c6d725151b2872df3d9489c15a5cdaaee3ab4c524c9ecacda88fb6b380d31e",
+    "prior_families": "artifacts/ffgd/runs/20261130T143100_joint_pair_prior_89cdd0/families",
+    "development_families": "artifacts/ffgd/runs/20261130T143046_joint_pair_prior_c080d5/families",
+    "call_audit_backend": "trace",
+    "parameter_basis": "interior_cosine",
+    "optimizer_coordinate_scale": 0.16407545020385472,
+    "seeds": [
+      959107,
+      959111,
+      959129
+    ],
+    "physical_budget": {
+      "energy_evaluations": 36,
+      "gradient_evaluations": 12,
+      "local_metric_refreshes": 12
+    },
+    "strata": [
+      {
+        "name": "standard_roomy",
+        "tight": false,
+        "durations_seconds": [
+          10.0,
+          12.0,
+          14.0
+        ]
+      },
+      {
+        "name": "standard_tight",
+        "tight": true,
+        "durations_seconds": [
+          10.0,
+          12.0,
+          14.0
+        ]
+      },
+      {
+        "name": "short_roomy",
+        "tight": false,
+        "durations_seconds": [
+          4.5,
+          5.0,
+          5.5
+        ]
+      },
+      {
+        "name": "short_tight",
+        "tight": true,
+        "durations_seconds": [
+          4.5,
+          5.0,
+          5.5
+        ]
+      }
+    ],
+    "tasks_per_stratum": 6,
+    "nonstraight_slots": [
+      1,
+      3,
+      5
+    ],
+    "near_hint_resolution_rad": 0.005,
+    "coarse_hint_resolution_rad": 0.02,
+    "initial_variation_rad": 0.4,
+    "goal_excursion_rad": [
+      0.3,
+      0.6
+    ],
+    "midpoint_amplitude_rad": [
+      0.12,
+      0.22
+    ],
+    "sphere_radius_m": 0.04,
+    "tight_witness_clearance_m": [
+      0.002,
+      0.006
+    ],
+    "minimum_scene_endpoint_clearance_m": 0.015,
+    "roomy_sampled_external_clearance_m": 0.06,
+    "nonstraight_roomy_direct_error_m": 0.006,
+    "nonstraight_tight_direct_clearance_m": -0.005,
+    "minimum_initial_separation_rad": 0.1,
+    "max_attempts_per_slot": 140,
+    "wall_checkpoints_seconds": [
+      15,
+      30,
+      60,
+      120,
+      240,
+      450
+    ],
+    "paired_bootstrap_seed": 971493,
+    "paired_bootstrap_replicates": 20000,
+    "scope": "PAPER_FROZEN_TEST24"
+  },
+  "source_hash": "615aaff98d30f60869a1b9b0cde3a2fb5deb6cc10dce21ec740335775b4359c3",
+  "runner_sha256": "ce49360a2e5472138eaa0ec46574c408c86679ae83b5f27e698173de0b38f4ea",
+  "base_planning_sha256": "36b1a162bfb0d7c07b26c299148bb5a5e4addcb6e1952c04d973cab0b80d7e4a",
+  "profile_sha256": "9139d976545727b2590504e232d628e620a455a5637f4036d761e954b3cdc035",
+  "holdout_sha256": "e19eddc590f96129e3791c9db7eee7eacd6f5018d1d7ded7dfc1a5c303f4461d",
+  "checkpoint_sha256": "16c6d725151b2872df3d9489c15a5cdaaee3ab4c524c9ecacda88fb6b380d31e",
+  "seeds": [
+    959107,
+    959111,
+    959129
+  ],
+  "holdout_manifest": "E:\\diffusion_纠正\\ffgd-unified-dev\\artifacts\\ffgd\\paper_test24\\frozen_v1\\holdout_manifest.json",
+  "analysis_sha256": "6ac226b0b386e91bd5a9459a18d2efaf6f59445404d1f9152221f3e207da5d81",
+  "protocol_sha256": "47d2ddd513f96ac3347cfca68c8fdc042652e418672a858ec6a01291681d089c"
+}

@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from ffgd.model_io import bind_free_coordinates
+from ffgd.training import fit_duration_scaling
 from ffgd.trajectory import Boundary,BoundaryCodec
 
 
@@ -37,6 +38,22 @@ def test_duration_squared_coordinates_preserve_full_space_and_acceleration_units
         np.testing.assert_allclose(codec.A@C.ravel(),codec.b,atol=1e-10,rtol=0)
         accelerations.append(codec.evaluate(physical,np.linspace(0,T,65),2))
     for a in accelerations[1:]:np.testing.assert_allclose(a,accelerations[0],atol=1e-10,rtol=0)
+
+
+def test_train_fitted_duration_scale_inverts_short_and_long_labels():
+    durations=np.array([4.,5.,18.,27.])
+    data=durations[:,None]**.75*np.array([[.02,-.07]])
+    scaling=fit_duration_scaling(durations,data)
+    assert scaling['exponent']==pytest.approx(.75)
+    raw=checkpoint('physical_position_v1')
+    raw['duration_scaling']=scaling
+    normalized=np.array([.2,-.3])
+    label=raw['mean']+raw['scale']*normalized
+    for duration in (4.,27.,54.):
+        bound=bind_free_coordinates(raw,duration)
+        factor=(min(duration,27.)/scaling['reference_seconds'])**.75
+        np.testing.assert_allclose(bound['mean']+bound['scale']*normalized,label*factor)
+        assert bind_free_coordinates(bound,duration) is bound
 
 
 def test_dataset_reencoding_keeps_physical_examples_splits_and_attempts(tmp_path):

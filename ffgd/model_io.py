@@ -10,24 +10,34 @@ from .model import ConditionalDenoiser
 def file_hash(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def duration_scale_factor(duration, scaling):
+    time=np.asarray(duration,dtype=float)
+    if not np.isfinite(time).all() or np.any(time<=0):raise ValueError('INVALID_FREE_COORDINATE_DURATION')
+    factor=(np.minimum(time,scaling['maximum_seconds'])/scaling['reference_seconds'])**scaling['exponent']
+    if not np.isfinite(factor).all() or np.any(factor<=0):raise ValueError('INVALID_FREE_COORDINATE_FACTOR')
+    return factor
+
+
 def bind_free_coordinates(checkpoint,duration):
     """Convert learned free-coordinate units to physical spline coordinates.
 
-    duration_squared_v1 uses z_physical = T_seconds**2 * z_label. This is
-    invertible for T>0 and changes neither the codec nullspace nor task time.
+    Checkpoints can carry a TRAIN-fitted power factor or the legacy
+    T_seconds**2 factor. Both operate inside the same codec nullspace.
     Checkpoint arrays are never mutated; repeated binding at the same T is safe.
     """
     if not np.isfinite(duration) or duration<=0:raise ValueError('INVALID_FREE_COORDINATE_DURATION')
     schema=checkpoint['dataset_manifest'].get('free_coordinate_schema','physical_position_v1')
-    if schema=='physical_position_v1':return checkpoint
-    if schema!='duration_squared_v1':raise ValueError('UNSUPPORTED_FREE_COORDINATE_SCHEMA')
+    scaling=checkpoint.get('duration_scaling')
+    if schema=='physical_position_v1' and scaling is None:return checkpoint
     if '_bound_free_duration' in checkpoint:
         if checkpoint['_bound_free_duration']!=duration:raise ValueError('FREE_COORDINATES_ALREADY_BOUND_TO_OTHER_DURATION')
         return checkpoint
-    factor=float(duration)*float(duration)
+    if schema=='physical_position_v1':factor=float(duration_scale_factor(duration,scaling))
+    elif schema=='duration_squared_v1' and scaling is None:factor=float(duration)*float(duration)
+    else:raise ValueError('UNSUPPORTED_FREE_COORDINATE_SCHEMA')
     if not np.isfinite(factor) or factor<=0:raise ValueError('INVALID_FREE_COORDINATE_FACTOR')
     return dict(checkpoint,mean=np.asarray(checkpoint['mean'])*factor,
-                scale=np.asarray(checkpoint['scale'])*factor,_bound_free_duration=float(duration))
+                scale=np.asarray(checkpoint['scale'])*factor,_bound_free_duration=float(duration),_free_coordinate_factor=factor)
 
 
 def load_model(path,device='cpu'):

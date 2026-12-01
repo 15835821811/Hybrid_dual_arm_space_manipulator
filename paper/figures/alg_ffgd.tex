@@ -1,0 +1,22 @@
+\begin{algorithm}[tbp]
+\caption{Whole-trajectory free-floating guided diffusion}
+\label{alg:ffgd}
+\begin{algorithmic}[1]
+\REQUIRE Initial state, duration, nominal joint goal, world targets, scene, trained model
+\STATE Construct affine spline codec, condition tokens and physical energy
+\STATE Draw $\boldsymbol x_{k_{\max}}\sim\mathcal N(0,I)$ from the declared candidate seed
+\FOR{each of the 32 descending DDIM levels $k$}
+  \STATE Evaluate $v_\theta$ and recover $\widehat{\boldsymbol x}_{0,k}$ and $\widehat{\boldsymbol\epsilon}_k$
+  \IF{$k$ is one of the final 12 sampled levels}
+    \STATE Decode the full trajectory; propagate base, both tips, gaps and torques
+    \STATE Differentiate the full-path energy and refresh the local metric
+    \STATE Form a bounded correction and accept using at most two energy trials
+  \ELSE
+    \STATE Set $\widetilde{\boldsymbol x}_{0,k}=\widehat{\boldsymbol x}_{0,k}$
+  \ENDIF
+  \STATE Transfer $\widetilde{\boldsymbol x}_{0,k}$ and retained $\widehat{\boldsymbol\epsilon}_k$ using Eq.~\eqref{eq:transport}
+\ENDFOR
+\STATE Decode the completed candidate and run independent read-only validation
+\STATE Execute a selected valid candidate through native torque tracking; replay its recorded inputs
+\end{algorithmic}
+\end{algorithm}

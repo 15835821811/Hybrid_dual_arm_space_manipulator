@@ -1,0 +1,22 @@
+\begin{table}[tbp]
+\centering
+\small
+\caption{System and implementation settings used in the completed development study.}
+\label{tab:settings}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.43\linewidth}>{\raggedright\arraybackslash}p{0.47\linewidth}}
+\toprule
+Component & Setting\\
+\midrule
+Planning and actuator coordinates & 17 joint/shape variables; 67 torque channels\\
+Trajectory & 24 control points; cubic spline; 323 free coordinates\\
+Dataset & 1,024 TRAIN and 256 VAL families; five modes/family\\
+Duration and approximate envelope & 8, 12, 16 s; 20 mm and 3.5 deg\\
+Transformer & 19 trajectory tokens; four condition tokens; three layers; width 128; four heads\\
+Training & 6,500 updates; batch 64; AdamW; learning rate $4\times10^{-4}$\\
+Sampling & 32 DDIM levels; final 12 with physical updates\\
+Per-candidate refinement budget & 12 gradients; 12 metric refreshes; at most 36 energy calls\\
+Independent acceptance & Both tips within 5 mm and 1 deg; nonnegative whole-body gap; original physical limits\\
+Execution & Native torque tracking; 0.5 ms integration step\\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from .model import ConditionalDenoiser
-from .model_io import file_hash,load_model,normalize_condition
+from .model_io import duration_scale_factor,file_hash,load_model,normalize_condition
 from .orchestration import atomic_json,check_budget,source_hash,ORCH,read_state
 
 
@@ -19,15 +19,29 @@ def save_checkpoint(path,payload):
     atomic_json(path.with_suffix('.identity.json'),dict(sha256=file_hash(path),update=payload['update'],dataset_hash=payload['dataset_hash']))
 
 
+def fit_duration_scaling(duration, labels):
+    """Fit a bounded power law of motion amplitude from TRAIN labels."""
+    duration=np.asarray(duration,dtype=float)
+    if not np.isfinite(duration).all() or np.any(duration<=0):raise ValueError('INVALID_TRAINING_DURATION')
+    log_time=np.log(duration)
+    centered=log_time-log_time.mean()
+    log_amplitude=np.log(np.maximum(np.sqrt(np.mean(labels**2,axis=1)),1e-12))
+    exponent=float(np.clip((centered@log_amplitude)/max(float(centered@centered),1e-12),0.,2.))
+    return dict(exponent=exponent,reference_seconds=float(np.exp(log_time.mean())),maximum_seconds=float(duration.max()))
+
+
 def train(path,config,resume=None):
-    torch.set_num_threads(1)
+    cpu_threads=config.get('cpu_threads',1)
+    if type(cpu_threads) is not int or not 1<=cpu_threads<=min(8,os.cpu_count() or 1):
+        raise ValueError('INVALID_TRAINING_CPU_THREADS')
+    torch.set_num_threads(cpu_threads)
     if not torch.cuda.is_available() and config['device']=='cuda':raise RuntimeError('CUDA_REQUIRED_BY_TRAINING_CONFIG')
     device=torch.device(config['device']);seed=config['seed'];torch.manual_seed(seed);np.random.seed(seed);random.seed(seed)
     if device.type=='cuda':
         torch.cuda.manual_seed_all(seed)
         free,total=torch.cuda.mem_get_info()
         torch.cuda.set_per_process_memory_fraction(min(.75,.8*free/total))
-    directory=Path(config['dataset']);manifest=json.loads((directory/'dataset_manifest.json').read_text())
+    directory=Path(config['dataset']);manifest=json.loads((directory/'dataset_manifest.json').read_text(encoding='utf-8'))
     if manifest['data_hash']!=file_hash(directory/'prior.npz'):raise ValueError('DATASET_HASH_MISMATCH')
     if manifest['accepted']<config['minimum_dataset_size']:raise ValueError('INSUFFICIENT_DECLARED_DATASET')
     if manifest['source_kind']!='FF_MODEL_PRIOR' and config.get('scope')!='SOFTWARE_TEST':raise ValueError('UNSUPPORTED_TRAINING_DATA_CLASS')
@@ -39,12 +53,20 @@ def train(path,config,resume=None):
     if config.get('debug_train_subset'):trainids=trainids[:config['debug_train_subset']]
     if len(trainids)==0 or len(valids)==0:raise ValueError('MISSING_TRAIN_OR_VAL')
     if set(arrays['group'][trainids]) & set(arrays['group'][valids]):raise ValueError('FAMILY_SPLIT_LEAK')
-    z=arrays['z'];mean=z[trainids].mean(0);scale=np.maximum(z[trainids].std(0),1e-8)
+    z=arrays['z'];duration_scaling=None
+    if config.get('scale_free_coordinates_by_duration',False):
+        if manifest.get('free_coordinate_schema','physical_position_v1')!='physical_position_v1':
+            raise ValueError('DURATION_SCALING_REQUIRES_PHYSICAL_LABELS')
+        durations=arrays['duration']
+        duration_scaling=fit_duration_scaling(durations[trainids],z[trainids])
+        z=z/duration_scale_factor(durations,duration_scaling)[:,None]
+    mean=z[trainids].mean(0);scale=np.maximum(z[trainids].std(0),1e-8)
     train_tokens=arrays['tokens'][trainids][~arrays['padding'][trainids]]
     cm=train_tokens.mean(0);cs=np.maximum(train_tokens.std(0),.1)
     provenance=dict(mean=mean,scale=scale,condition_mean=cm,condition_scale=cs,
                     dataset_hash=manifest['data_hash'],dataset_manifest=manifest,normalizer_split='TRAIN',
                     model_config=config['model'],training_config=config,source_hash=source_hash(),robot_physical_hash=robot.physical_hash)
+    if duration_scaling is not None:provenance['duration_scaling']=duration_scaling
     model=ConditionalDenoiser(**config['model']).to(device);ema=copy.deepcopy(model).eval()
     for parameter in ema.parameters():parameter.requires_grad_(False)
     optimizer=torch.optim.AdamW(model.parameters(),lr=config['learning_rate'],weight_decay=config['weight_decay'])
@@ -80,7 +102,7 @@ def train(path,config,resume=None):
     atomic_json(path/'training_config.json',config)
     atomic_json(path/'coverage.json',dict(train=len(trainids),val=len(valids),free_dim=x.shape[1],minimum_coordinate_std=float(scale.min()),
                 covariance_rank=int(np.linalg.matrix_rank(z[trainids]-mean)),normalizer_split='TRAIN',
-                family_disjoint=True,debug_only=bool(config.get('debug_train_subset')),initial_val_v_mse=initial_val))
+                family_disjoint=True,debug_only=bool(config.get('debug_train_subset')),initial_val_v_mse=initial_val,duration_scaling=duration_scaling))
     def checkpoint(update):
         return dict(**provenance,model=model.state_dict(),ema=ema.state_dict(),optimizer=optimizer.state_dict(),update=update,
                     best_val=best,torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=='cuda' else [],

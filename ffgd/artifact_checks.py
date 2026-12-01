@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from .problem_io import load_problem
 from .contracts import Candidate,Snapshot
-from .api import boundary_codec
+from .api import task_codec
 from .physics import DifferentiableTree
 from .propagation import Propagator
 from .geometry import Geometry
@@ -86,7 +86,7 @@ def validate_saved(output,planning_directory,candidate_index=None):
     root=Path(planning_directory);r,snapshot,task,problem=load_problem(root/'problem.json')
     manifest=json.loads((root/'planning_manifest.json').read_text(encoding='utf-8'));profile=manifest['profile']
     from .propagation import FullStatePropagation
-    prop=(FullStatePropagation(DifferentiableTree(r),snapshot,physics_dt=manifest['budget'].get('prediction_dt',.002),mass_refresh_steps=manifest['budget'].get('mass_refresh_steps',1),target_force_pulses=task.target_force_pulses) if manifest.get('physics_backend')=='full_state' else Propagator(DifferentiableTree(r),snapshot));geometry=Geometry(r);rows=[]
+    prop=(FullStatePropagation(DifferentiableTree(r),snapshot,physics_dt=manifest['budget'].get('prediction_dt',.002),mass_refresh_steps=manifest['budget'].get('mass_refresh_steps',1),target_force_pulses=task.target_force_pulses) if manifest.get('physics_backend')=='full_state' else Propagator(DifferentiableTree(r),snapshot,target_force_pulses=task.target_force_pulses));geometry=Geometry(r);rows=[]
     folders=[root/f'candidate_{int(candidate_index):03d}'] if candidate_index is not None else sorted(root.glob('candidate_*'))
     for folder in folders:
         check_budget()
@@ -95,7 +95,7 @@ def validate_saved(output,planning_directory,candidate_index=None):
         with np.load(folder/'candidate.npz') as data:c=Candidate(data['control'],float(data['duration']),int(data['seed']))
         record=json.loads((folder/'candidate.json').read_text(encoding='utf-8'))
         if c.identity!=record['identity']:raise ValueError('CANDIDATE_IDENTITY_MISMATCH')
-        codec=boundary_codec(r,snapshot,task.duration,len(c.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),reference_start=task.reference_start,terminal_policy=task.terminal_policy);report=validate(c,snapshot,task,prop,codec,geometry,profile)
+        codec=task_codec(r,snapshot,task,len(c.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),parameter_basis=manifest.get('parameter_basis','control'));report=validate(c,snapshot,task,prop,codec,geometry,profile)
         atomic_json(output/(folder.name+'.json'),report);rows.append(dict(candidate=folder.name,**report))
     return dict(passed=bool(rows) and all(x['status']=='PLAN_VALID' for x in rows),rows=rows,source=str(root),read_only=True,source_reports_modified=False)
 
@@ -152,6 +152,7 @@ def compare_tracking_prediction(output,execution_directory):
     from scipy.spatial.transform import Rotation
     from .model_io import file_hash
     from .execution import refine_physics
+    from .temporal import pose_errors
     torch.set_num_threads(1)
     root=Path(execution_directory)
     provenance=json.loads((root/'provenance.json').read_text(encoding='utf-8'))
@@ -178,8 +179,8 @@ def compare_tracking_prediction(output,execution_directory):
     if abs(elapsed-candidate.duration)<=1e-10:elapsed=candidate.duration
     times=np.linspace(0,elapsed,n+1)
     manifest=json.loads((planning/'planning_manifest.json').read_text(encoding='utf-8'))
-    codec=boundary_codec(r,snapshot,candidate.duration,len(candidate.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),reference_start=task.reference_start,terminal_policy=task.terminal_policy)
-    prop=Propagator(DifferentiableTree(r),snapshot)
+    codec=task_codec(r,snapshot,task,len(candidate.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),parameter_basis=manifest.get('parameter_basis','control'))
+    prop=Propagator(DifferentiableTree(r),snapshot,target_force_pulses=task.target_force_pulses)
     xs,_=prop.native_rollout(codec,codec.encode(candidate.control),n,grid=times)
     position=np.zeros((n+1,2));rotation=np.zeros_like(position)
     base_position=np.zeros(n+1);base_rotation=np.zeros(n+1)
@@ -220,11 +221,12 @@ def compare_tracking_prediction(output,execution_directory):
             rotation[i,tip]=Rotation.from_matrix(Rp.T@Ra).magnitude()
             for target in task.poses:
                 if target.tip==tip and abs(times[i]-target.time)<=1e-10:
+                    nominal_position,nominal_rotation=pose_errors(r,predicted,target)
+                    actual_position,actual_rotation=pose_errors(r,actual,target)
                     task_rows.append(dict(time=target.time,tip=tip,prediction_position_error_m=float(position[i,tip]),
-                        prediction_rotation_error_rad=float(rotation[i,tip]),nominal_goal_position_error_m=float(np.linalg.norm(pp-target.position)),
-                        actual_goal_position_error_m=float(np.linalg.norm(pa-target.position)),
-                        nominal_goal_rotation_error_rad=float(Rotation.from_matrix(target.rotation.T@Rp).magnitude()),
-                        actual_goal_rotation_error_rad=float(Rotation.from_matrix(target.rotation.T@Ra).magnitude()),
+                        prediction_rotation_error_rad=float(rotation[i,tip]),nominal_goal_position_error_m=nominal_position,
+                        actual_goal_position_error_m=actual_position,nominal_goal_rotation_error_rad=nominal_rotation,
+                        actual_goal_rotation_error_rad=actual_rotation,
                         position_tolerance_m=target.position_tolerance,rotation_tolerance_rad=target.rotation_tolerance))
     arrays=dict(time=times,tip_position_error_m=position,tip_rotation_error_rad=rotation,
                 base_position_error_m=base_position,base_rotation_error_rad=base_rotation,

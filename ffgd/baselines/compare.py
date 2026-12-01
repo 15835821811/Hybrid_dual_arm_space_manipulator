@@ -4,25 +4,27 @@ Uses the same public problem, full variable codec, physics and read-only
 validator. Main A and no-guide B remain separate `plan` invocations. Running
 this module establishes no learning-benefit claim.
 """
+from dataclasses import asdict, replace
 import hashlib
 import json
 import time
 from pathlib import Path
 import numpy as np
 import torch
-from ..api import boundary_codec
+from ..api import task_codec
 from ..contracts import Candidate
-from ..diffusion import sample, SamplingBudget
-from ..model_io import load_model, normalize_condition
-from ..conditioning import encode_condition
+from ..diffusion import LOW_NOISE_SIGMA, build_guidance_step, sample, sampling_schedule
+from ..model_io import bind_free_coordinates, load_model, normalize_condition
+from ..conditioning import CONDITION_SCHEMA, encode_condition
 from ..problem_io import load_problem, planning_config
 from ..physics import DifferentiableTree, tensor
 from ..propagation import Propagator
 from ..geometry import Geometry
 from ..costs import MultiSpaceEnergy
-from ..guidance_metric import acceleration_metric, residual_jacobian
+from ..guidance_metric import acceleration_metric, instantaneous_task_metric, residual_jacobian
 from ..validation import validate,selection_score
 from ..orchestration import atomic_json, check_budget
+from ..architecture_guard import ArchitectureViolation, LegacySentinel
 
 
 class PhysicsBudgetExhausted(RuntimeError):
@@ -80,27 +82,124 @@ def nonlearned_initial(codec,q0,joint_ranges,seed,index):
     return (controls.ravel()-codec.offset)@codec.N
 
 
-def run(output,config):
-    torch.set_num_threads(1);output=Path(output);start=time.perf_counter()
+def quintic_initial(codec, goal, lower, upper, seed, index):
+    """Fit a public rest-to-rest interpolation, optionally perturbed inside."""
+    from ..data import _joint_pair_control, _quintic_step
+
+    if codec.terminal_policy != 'zero_derivatives' or np.any(codec.reference_start[1:]):
+        raise ValueError('QUINTIC_BASELINE_REQUIRES_REST_TO_REST')
+    start = codec.reference_start[0]
+    midpoint = None
+    if index:
+        rng = np.random.default_rng(seed)
+        phase = rng.uniform(.35, .65)
+        center = start + _quintic_step(phase) * (goal - start)
+        offset = rng.uniform(-.025, .025, codec.dof)
+        midpoint = (phase, np.clip(center + offset, lower, upper))
+    return codec.encode(_joint_pair_control(start, goal, codec.n, midpoint))
+
+
+def optimize_matched(initial, guide_step, stages, counts):
+    """Apply the denoiser's physical steps serially after candidate generation."""
+    value = tensor(initial)
+    trace = []
+    gradients = 0
+    for index, noise_level, sigma in stages:
+        value, updates, _ = guide_step(value, index, sigma)
+        gradients += len(updates)
+        counts['full_energy_gradients'] += len(updates)
+        counts['autograd_engine_calls'] += len(updates)
+        trace.append(dict(index=index, noise_level=noise_level, updates=updates))
+    return value.detach().numpy(), dict(
+        status='FINISHED', trace=trace, gradient_evaluations=gradients,
+        energy_evaluations=counts['completed_energy_evaluations'],
+        local_metric_refreshes=counts['local_metric_refreshes'],
+    )
+
+
+def run_guarded(output, config_path, config, planning, *, started_at=None):
+    """Give CLI baselines the same tracing and public-data audit as CLI plan."""
+    task_path = Path(config['task'])
+    submitted = json.loads(task_path.read_text(encoding='utf-8-sig'))
+    allowed = [config_path, config['planning_config'], task_path, planning['profile']]
+    snapshot_file = submitted.get('initial', {}).get('snapshot_file')
+    if snapshot_file is not None:
+        allowed.append(task_path.parent / snapshot_file)
+    if config['method'] == 'D_POST_OPTIMIZATION':
+        checkpoint = Path(planning['checkpoint'])
+        allowed.extend((checkpoint, checkpoint.with_suffix('.identity.json')))
+    audit = LegacySentinel(allowed_data_reads=allowed, output_directory=output,
+                           call_backend=planning.get('call_audit_backend', 'profile'), allow_comparison=True)
+    try:
+        with audit:
+            return run(output, config, started_at=started_at)
+    finally:
+        atomic_json(output / 'architecture_sentinel.json', audit.report())
+
+
+def run(output,config,*,started_at=None):
+    output=Path(output);start=time.perf_counter() if started_at is None else started_at
     method=config['method']
     if method not in ('C_NONLEARNED','D_POST_OPTIMIZATION'):raise ValueError('comparison entry supports only explicit C/D baselines')
     planning,budget=planning_config(config['planning_config'])
     torch.set_num_threads(budget.cpu_threads)
-    if not budget.sampling.task_metric:raise ValueError('comparison requires the same task-metric contract')
+    sampling = budget.sampling
+    matched = sampling.local_metric == 'instantaneous_multispace'
+    if not matched and not sampling.task_metric:
+        raise ValueError('comparison requires a calibrated task metric')
     limits=config['physical_budget']
-    expected=dict(energy_evaluations=budget.sampling.steps-budget.sampling.guide_steps+budget.sampling.guide_steps*budget.sampling.updates_per_step*(1+budget.sampling.line_trials),
-                  gradient_evaluations=budget.sampling.guide_steps*budget.sampling.updates_per_step,jacobian_refreshes=budget.sampling.guide_steps)
+    gradients = sampling.guide_steps * sampling.updates_per_step
+    expected = dict(energy_evaluations=gradients * (1 + sampling.line_trials), gradient_evaluations=gradients)
+    if matched:
+        expected['local_metric_refreshes'] = sampling.guide_steps
+        if planning.get('detailed_diagnostics') or planning.get('disabled_guide_terms'):
+            raise ValueError('matched baseline requires the normal guided physical objective')
+        alpha, nodes = sampling_schedule(sampling)
+        stages = [(index, int(node), float(torch.sqrt(1 - alpha[node])))
+                  for index, node in enumerate(nodes) if index >= sampling.steps - sampling.guide_steps]
+        # In control trust space S cancels in the physical update except for
+        # RMS(S) in the regularizer. Use the same scalar for both initializers,
+        # without giving the analytic baseline the network or per-DOF scaler.
+        if (not stages or sampling.trust_region != 'late_control' or
+            any(sigma > LOW_NOISE_SIGMA for _, _, sigma in stages)):
+            raise ValueError('MATCHED_BASELINE_REQUIRES_CONTROL_SPACE_GUIDANCE')
+        optimizer_scale = float(config['optimizer_coordinate_scale'])
+        if not np.isfinite(optimizer_scale) or optimizer_scale <= 0:
+            raise ValueError('invalid common physical coordinate scale')
+        parameter_basis = config['parameter_basis']
+        if budget.boundary_origin != 'joint_endpoints':
+            raise ValueError('QUINTIC_BASELINE_REQUIRES_PUBLIC_JOINT_ENDPOINTS')
+    else:
+        expected['energy_evaluations'] += sampling.steps - sampling.guide_steps
+        expected['jacobian_refreshes'] = sampling.guide_steps
+        parameter_basis = 'control'
     if limits!=expected:raise ValueError('comparison physical caps must match the declared A worst-case budget')
-    r,snapshot,task,problem=load_problem(config['task']);profile=json.loads(Path(planning['profile']).read_text())
-    codec=boundary_codec(r,snapshot,task.duration,budget.control_points,origin=budget.boundary_origin)
+    r,snapshot,task,problem=load_problem(config['task']);profile=json.loads(Path(planning['profile']).read_text(encoding='utf-8-sig'))
     model=None;identity={};condition=None
+    condition_schema = CONDITION_SCHEMA
     if method=='D_POST_OPTIMIZATION':
         model,checkpoint,identity=load_model(planning['checkpoint'],planning.get('device','cpu'))
-        if checkpoint['dataset_manifest'].get('boundary_origin','pivot_zero')!=budget.boundary_origin:raise ValueError('BOUNDARY_ORIGIN_MISMATCH')
-        if checkpoint['robot_physical_hash']!=r.physical_hash or len(checkpoint['mean'])!=codec.free_dim:raise ValueError('BASELINE_MODEL_CONTRACT_MISMATCH')
-        from ..model_io import bind_free_coordinates
-        checkpoint=bind_free_coordinates(checkpoint,task.duration)
-        mean_array=checkpoint['mean'];scale_array=checkpoint['scale']
+        dataset = checkpoint['dataset_manifest']
+        if dataset.get('boundary_origin','pivot_zero')!=budget.boundary_origin:raise ValueError('BOUNDARY_ORIGIN_MISMATCH')
+        if checkpoint['robot_physical_hash']!=r.physical_hash or dataset.get('terminal_policy','zero_derivatives')!=task.terminal_policy:
+            raise ValueError('BASELINE_MODEL_CONTRACT_MISMATCH')
+        checkpoint_basis = dataset.get('parameter_basis','control')
+        if matched and parameter_basis != checkpoint_basis:
+            raise ValueError('BASELINE_PARAMETER_BASIS_MISMATCH')
+        parameter_basis = checkpoint_basis
+        condition_schema = dataset.get('condition_schema', CONDITION_SCHEMA)
+        checkpoint = bind_free_coordinates(checkpoint,task.duration)
+        if matched and not np.isclose(optimizer_scale, np.linalg.norm(checkpoint['scale']) / np.sqrt(len(checkpoint['scale'])), rtol=1e-13, atol=0.):
+            raise ValueError('MATCHED_BASELINE_COORDINATE_SCALE_DIFFERS_FROM_GUIDANCE')
+    codec = task_codec(r,snapshot,task,budget.control_points,origin=budget.boundary_origin,parameter_basis=parameter_basis)
+    if model is not None and len(checkpoint['mean']) != codec.free_dim:
+        raise ValueError('BASELINE_MODEL_CONTRACT_MISMATCH')
+    if matched:
+        mean_array = np.zeros(codec.free_dim)
+        scale_array = np.full(codec.free_dim, optimizer_scale)
+    elif model is not None:
+        mean_array = checkpoint['mean']
+        scale_array = checkpoint['scale']
     else:
         # C uses physical free coordinates, without reading a checkpoint or
         # borrowing statistics from TRAIN. The orthonormal boundary basis is
@@ -112,16 +211,24 @@ def run(output,config):
         tree.use_momentum_mass_rows=True;tree.use_batched_bodyframe_momentum=True
         tree.use_batched_path_physics=planning.get('physics_backend')=='batched_full_path'
     elif planning.get('physics_backend','eager')!='eager':raise ValueError('uncalibrated comparison backend')
-    prop=Propagator(tree,snapshot);geometry=Geometry(r)
-    energy=MultiSpaceEnergy(prop,codec,geometry,task,budget.intervals,collect_task_residual=True,collision_aggregation=planning.get('collision_aggregation','pair_mean'),joint_peak_penalty=planning.get('joint_peak_penalty',False),task_objective=planning.get('task_objective','center_squared'),planning_margins=planning.get('planning_margins'))
+    prop=Propagator(tree,snapshot,target_force_pulses=task.target_force_pulses);geometry=Geometry(r)
+    intervals = budget.intervals
+    if budget.max_guide_step_s is not None:
+        while task.duration / intervals > budget.max_guide_step_s:
+            intervals *= 2
+    energy=MultiSpaceEnergy(prop,codec,geometry,task,intervals,collect_task_residual=sampling.task_metric,
+        collision_aggregation=planning.get('collision_aggregation','pair_mean'),joint_peak_penalty=planning.get('joint_peak_penalty',False),
+        task_objective=planning.get('task_objective','center_squared'),planning_margins=planning.get('planning_margins'),
+        max_collision_step_s=budget.max_collision_step_s)
+    energy.capture_metric_state = matched
     energy.weights.update(planning.get('guide_weights',{}))
     mean=tensor(mean_array);scale=tensor(scale_array)
     metric=acceleration_metric(codec,scale_array,r.spec.planner_acceleration_limits,energy.grid,budget.sampling.acceleration_metric_weight)
     jac=tensor(codec.N*scale_array[None,:])
     if method=='D_POST_OPTIMIZATION':
-        tokens=encode_condition(r,snapshot,task,prop.H.numpy())
+        tokens=encode_condition(r,snapshot,task,prop.H.numpy(),schema=condition_schema)
         condition=normalize_condition(tokens[None],np.zeros((1,len(tokens)),bool),checkpoint,planning.get('device','cpu'))
-    from dataclasses import asdict
+        unguided = replace(sampling, guide_steps=0, task_metric=False, local_metric='none')
     atomic_json(output/'submitted_problem.json',problem)
     problem=dict(problem,initial={'snapshot_file':'initial_state.npz'})
     atomic_json(output/'problem.json',problem)
@@ -130,6 +237,11 @@ def run(output,config):
         checkpoint=identity,shared_train_scaler=method=='D_POST_OPTIMIZATION',learned_network_used=method=='D_POST_OPTIMIZATION',profile=profile,
         free_coordinate_scaling='TRAIN_ONLY_DIAGONAL' if method=='D_POST_OPTIMIZATION' else 'PHYSICAL_ORTHONORMAL_FREE_COORDINATES',
         free_coordinate_schema=checkpoint['dataset_manifest'].get('free_coordinate_schema','physical_position_v1') if method=='D_POST_OPTIMIZATION' else 'physical_position_v1',
+        parameter_basis=parameter_basis,network_condition_schema=condition_schema if model is not None else None,
+        post_optimization_coordinates='COMMON_CONTROL_METRIC' if matched else 'LEGACY_TASK_JACOBIAN_METRIC',
+        optimizer_coordinate_scale=optimizer_scale if matched else None,
+        guide_grid_points=len(energy.grid),guide_uniform_intervals=intervals,guide_collision_grid_points=len(energy.collision_grid),
+        geometry_policy_hash=geometry.policy_hash,initial_state_hash=hashlib.sha256(snapshot.state.tobytes()).hexdigest(),
         guide_weights=energy.weights,collision_aggregation=energy.collision_aggregation,joint_peak_penalty=energy.joint_peak_penalty,task_objective=energy.task_objective,planning_margins=dict(energy.planning_margins),physics_backend=planning.get('physics_backend','eager'),
         robot_model_hash=r.model_hash,robot_physical_hash=r.physical_hash,scene_hash=r.scene.identity,
         timing_includes_setup_and_network=True,learning_benefit_status='NOT_RUN'))
@@ -140,14 +252,35 @@ def run(output,config):
         atomic_json(folder/'candidate.json',row)
         if time.perf_counter()-start>=budget.max_wall_seconds:
             row['status']='NOT_RUN_BUDGET_EXHAUSTED';records.append(row);atomic_json(folder/'candidate.json',row);continue
-        counts=dict(attempted_energy_evaluations=0,completed_energy_evaluations=0,mass_evaluations=0,support_pair_evaluations=0,broadphase_pair_evaluations=0)
-        def objective(x):
+        counts=dict(attempted_energy_evaluations=0,completed_energy_evaluations=0,mass_evaluations=0,
+                    support_pair_evaluations=0,broadphase_pair_evaluations=0,full_energy_gradients=0,autograd_engine_calls=0,
+                    local_metric_refreshes=0,local_metric_native_states=0,local_metric_collision_gradient_calls=0)
+        def checked_energy(z):
+            check_budget()
             if time.perf_counter()-start>budget.max_wall_seconds:raise RuntimeError('BASELINE_WALL_BUDGET_EXHAUSTED')
+            if counts['attempted_energy_evaluations'] >= limits['energy_evaluations']:
+                raise PhysicsBudgetExhausted('BASELINE_ENERGY_BUDGET_EXHAUSTED')
             counts['attempted_energy_evaluations']+=1
-            terms=energy.evaluate(mean+scale*x);objective.task_residual=energy.last_task_residual
+            terms=energy.evaluate(z)
+            checked_energy.diagnostics = energy.last_diagnostics
             counts['completed_energy_evaluations']+=1
             for key in ('mass_evaluations','support_pair_evaluations','broadphase_pair_evaluations'):counts[key]+=energy.last_diagnostics[key]
             return terms
+        checked_energy.weights = energy.weights
+        def objective(x):
+            terms = checked_energy(mean + scale * x)
+            objective.task_residual = energy.last_task_residual
+            return terms
+        def local_metric():
+            if counts['local_metric_refreshes'] >= limits['local_metric_refreshes']:
+                raise PhysicsBudgetExhausted('BASELINE_LOCAL_METRIC_BUDGET_EXHAUSTED')
+            addition, detail = instantaneous_task_metric(r,codec,scale_array,task,energy.collision_grid,energy.last_metric_qpos,
+                task_weight=energy.weights['task'],task_fraction=energy.planning_margins['task_tolerance_fraction'],task_objective=energy.task_objective,
+                geometry=geometry,collision_weight=energy.weights['collision'],buffer=energy.buffer,collision_aggregation=energy.collision_aggregation)
+            counts['local_metric_refreshes'] += 1
+            counts['local_metric_native_states'] += detail['native_pose_states']
+            counts['local_metric_collision_gradient_calls'] += detail['collision_rows']
+            return addition, detail
         def progress(x,trace):
             np.savez_compressed(folder/'optimization_partial.npz',normalized_free=x)
             atomic_json(folder/'optimization.json',trace)
@@ -155,19 +288,32 @@ def run(output,config):
             if method=='D_POST_OPTIMIZATION':
                 actual=[];hook=model.register_forward_pre_hook(lambda model,args:actual.append(args[0].detach().cpu().numpy().copy()))
                 try:
-                    naked=sample(model,condition,codec.free_dim,seed,SamplingBudget(steps=budget.sampling.steps,guide_steps=0),mean=mean_array,scale=scale_array)
+                    naked=sample(model,condition,codec.free_dim,seed,unguided,mean=checkpoint['mean'],scale=checkpoint['scale'])
                 finally:
                     hook.remove();row['observed_network_calls']=len(actual)
-                    if actual:np.save(folder/'observed_network_inputs.npy',np.stack(actual))
-                initial=(naked['free']-mean_array)/scale_array
-                np.savez_compressed(folder/'unguided.npz',**{k:np.stack([s[k] for s in naked['trace']]) for k in ('input','clean','output')})
+                if len(actual) != sampling.steps or any(
+                    not np.array_equal(values[0], step['input']) for values, step in zip(actual, naked['trace'])
+                ):
+                    raise RuntimeError('BASELINE_NETWORK_CALL_OR_INPUT_MISMATCH')
+                z = naked['free']
+                row.update(initial_noise_hash=naked['initial_noise_hash'],
+                           ddim_noise_levels=[step['noise_level'] for step in naked['trace']],
+                           initializer='UNGUIDED_DDIM')
+            elif matched:
+                z = quintic_initial(codec,task.nominal_joint_goal,r.lower,r.upper,seed,index)
+                row['initializer'] = 'QUINTIC' if index == 0 else 'QUINTIC_WITH_MIDPOINT_PERTURBATION'
             else:
                 d=r.restore(snapshot);q0=r.Bplus@d.qpos[r.qpos_ids]
                 z=nonlearned_initial(codec,q0,r.upper-r.lower,seed,index)
-                initial=(z-mean_array)/scale_array
+            initial = (z - mean_array) / scale_array
+            np.save(folder/'initial_free.npy',z)
             np.save(folder/'initial_normalized_free.npy',initial)
-            row['initial_hash']=hashlib.sha256(initial.tobytes()).hexdigest()
-            final,optimization=optimize(initial,objective,metric,jac,budget.sampling,limits,progress)
+            row['initial_hash']=hashlib.sha256(z.tobytes()).hexdigest()
+            if matched:
+                step = build_guidance_step(sampling,checked_energy,mean,scale,jac,metric,local_metric)
+                final,optimization = optimize_matched(initial,step,stages,counts)
+            else:
+                final,optimization=optimize(initial,objective,metric,jac,sampling,limits,progress)
             atomic_json(folder/'optimization_result.json',optimization)
             row['optimization']= {k:v for k,v in optimization.items() if k!='trace'}
             if optimization['status']!='FINISHED':row['status']=optimization['status']
@@ -175,13 +321,16 @@ def run(output,config):
                 z=mean_array+scale_array*final;candidate=Candidate(codec.decode(z),task.duration,seed)
                 np.savez_compressed(folder/'candidate.npz',control=candidate.control,free=z,duration=task.duration,seed=seed)
                 row.update(sampled=True,identity=candidate.identity)
-                report=validate(candidate,snapshot,task,prop,codec,geometry,profile);atomic_json(folder/'validation.json',report)
+                report=validate(candidate,snapshot,task,prop,codec,geometry,profile)
+                row['validation_elapsed_seconds'] = time.perf_counter() - start
+                atomic_json(folder/'validation.json',report)
                 row.update(sampled=True,validated=True,status=report['status'],validation=report,identity=candidate.identity)
                 if time.perf_counter()-start>budget.max_wall_seconds:raise RuntimeError('BASELINE_WALL_BUDGET_EXHAUSTED_DURING_VALIDATION')
                 if report['status']=='PLAN_VALID':
                     score=selection_score(report,task)
                     row['selection_score']=score;valid.append((score,index))
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as error:
+            if isinstance(error,ArchitectureViolation):raise
             import traceback
             (folder/'failure.txt').write_text(traceback.format_exc(),encoding='utf-8')
             row.update(status='INCOMPLETE_BUDGET' if 'BUDGET' in str(error) else 'FAILED_NUMERICAL',error=str(error))

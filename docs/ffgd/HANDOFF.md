@@ -1,5 +1,15 @@
 # FFGD handoff
 
+## 2026-11-30 · 关节起终点先验重构
+
+当前基础点到点目标的 M0–M6 已通过。新先验从 1,024 个训练关节对和 256 个验证关节对学习每对五条路径。数据 `20261130T143100_joint_pair_prior_89cdd0`，检查点 `20261130T143529_training_d438bf/best.pt`，留出 `20261130T143046_joint_pair_prior_c080d5`。`artifacts/ffgd/joint_pair_scope/alignment/comparison.json` 的 12 个真实同噪声对照从无引导 0/12 变为有引导 12/12 通过。`joint_pair_scope/workflow` 中的首轮引导比较已确认配置传递出错，正式结果以 `alignment` 为准。原生执行和独立重放 6/6，独立目录复现的控制点逐项差为零。验收总表为 `artifacts/ffgd/joint_pair_scope/engineering_summary.json`。复现入口见 `MASTER.md` 首节。刚臂捕获和七航点是未来应用实验。
+
+## 2026-11-30 · 当前 M0–M6 实施
+
+当前工作树为 `E:/diffusion_纠正/ffgd-unified-dev`，分支 `codex/ffgd-m0-m6`，起点 `c72c0ae`。M0–M6 已通过，验收见 `MASTER.md` 首节。M5 三类原生运行记录在 `artifacts/ffgd/m5_scope/final_application_summary.json`，M6 从 `E:/diffusion_纠正/ffgd-reproduction-runtime` 的实际复现及 115 项软件测试见 `artifacts/ffgd/reproduction/clean_acceptance.json`。同目录交付包含一键命令、源码、资产、数据及权重索引。
+
+## 历史交接记录 · 2026-10
+
 Goal ACTIVE. M0-M3 passed scoped exits. M4 RUNNING. M5-M8 stage gates NOT_RUN.
 Overall architecture/engineering/learning-benefit remain NOT_RUN; one vertical
 DEV success does not complete any later milestone.

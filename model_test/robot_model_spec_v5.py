@@ -45,6 +45,28 @@ CONTINUUM_TIP_BODY_NAME = "link_30"
 RIGID_TIP_BODY_NAME = "end_effector_r"
 
 
+def _urdf_mesh_paths(source_urdf: Path) -> dict[str, Path]:
+    root = ET.parse(source_urdf).getroot()
+    compiler = root.find("mujoco/compiler")
+    directory = "" if compiler is None else compiler.get("meshdir", "")
+    paths = {}
+    for mesh in root.findall(".//mesh"):
+        filename = mesh.get("filename")
+        if filename:
+            paths[filename] = (source_urdf.parent / directory / filename).resolve()
+    missing = [path for path in paths.values() if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"missing robot assets: {missing[:3]}")
+    return paths
+
+
+def load_urdf_spec(source_urdf: Path) -> mujoco.MjSpec:
+    """Read the original assets through Python so Unicode paths work on Windows."""
+    source_urdf = Path(source_urdf)
+    assets = {name: path.read_bytes() for name, path in _urdf_mesh_paths(source_urdf).items()}
+    return mujoco.MjSpec.from_string(source_urdf.read_bytes().decode("utf-8"), assets=assets)
+
+
 @dataclass(frozen=True)
 class RobotModelIdentity:
     spec_version: str
@@ -102,7 +124,7 @@ class RobotModelSpecV5:
         rigid_damping: float = 0.1,
     ) -> "RobotModelSpecV5":
         source_urdf = Path(source_urdf)
-        model = mujoco.MjModel.from_xml_path(str(source_urdf))
+        model = load_urdf_spec(source_urdf).compile()
         low_level_joint_names = cls._scalar_actuated_joint_names(model)
         if len(low_level_joint_names) != MUJOCO_ACTUATED_DOF:
             raise ValueError(
@@ -262,7 +284,7 @@ class RobotModelSpecV5:
         """Compile zero-gravity dynamics with one direct torque motor per arm DoF."""
 
         self.validate()
-        spec = mujoco.MjSpec.from_file(str(self.source_urdf))
+        spec = load_urdf_spec(self.source_urdf)
         spec.option.gravity[:] = np.zeros(3)
         spec.option.timestep = self.simulation_timestep
         spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
@@ -294,21 +316,7 @@ class RobotModelSpecV5:
         return model
 
     def _source_assets(self) -> tuple[Path, ...]:
-        root = ET.parse(self.source_urdf).getroot()
-        mujoco_element = root.find("mujoco")
-        compiler = None if mujoco_element is None else mujoco_element.find("compiler")
-        mesh_directory = ""
-        if compiler is not None:
-            mesh_directory = str(compiler.attrib.get("meshdir", ""))
-        assets = {self.source_urdf.resolve()}
-        for mesh in root.findall(".//mesh"):
-            filename = mesh.attrib.get("filename")
-            if not filename:
-                continue
-            assets.add((self.source_urdf.parent / mesh_directory / filename).resolve())
-        missing = [path for path in assets if not path.is_file()]
-        if missing:
-            raise FileNotFoundError(f"missing robot assets: {missing[:3]}")
+        assets = {self.source_urdf.resolve(), *_urdf_mesh_paths(self.source_urdf).values()}
         return tuple(sorted(assets, key=lambda path: str(path).lower()))
 
     def source_bundle_sha256(self) -> str:

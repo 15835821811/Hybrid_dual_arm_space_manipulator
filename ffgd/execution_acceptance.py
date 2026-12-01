@@ -1,7 +1,6 @@
 """Read actual saved states for task/tracking gates; execute no extra physics."""
 import numpy as np
 import mujoco
-from scipy.spatial.transform import Rotation
 from .contracts import Snapshot
 
 
@@ -65,16 +64,14 @@ def inspect_state_bounds(robot,bundle,profile=None):
 
 def inspect_actual(robot,bundle,summary,task,profile,replay_report):
     r=robot;m=r.model;dt=m.opt.timestep;tasks=[];states=bundle['states'];n=len(bundle['ctrl'])
-    from .temporal import interpolate_qpos,inspect_intervals
+    from .temporal import interpolate_qpos,inspect_intervals,pose_errors
     times=np.arange(len(states))*dt
     qpos=np.stack([r.restore(Snapshot(r.model_hash,int(bundle['mask']),s)).qpos.copy() for s in states])
     for target in task.poses:
         if target.time>times[-1]:
             tasks.append(dict(time=target.time,tip=target.tip,passed=False,reason='EXECUTION_DID_NOT_REACH_TIME'));continue
         d=mujoco.MjData(m);d.qpos[:],bracket=interpolate_qpos(r,times,qpos,target.time);mujoco.mj_kinematics(m,d)
-        body=r.tips[target.tip];R=d.xmat[body].reshape(3,3).copy();pos=d.xpos[body].copy()
-        if target.tip==0:pos+=R@np.array([.0475,0,0])
-        pe=float(np.linalg.norm(pos-target.position));re=float(Rotation.from_matrix(target.rotation.T@R).magnitude())
+        pe,re=pose_errors(r,d,target)
         tasks.append(dict(time=target.time,tip=target.tip,position_m=pe,rotation_rad=re,interpolation_bracket_s=bracket,
                           passed=(not target.position_enabled or pe<=target.position_tolerance) and (not target.rotation_enabled or re<=target.rotation_tolerance)))
     bounds=inspect_state_bounds(r,bundle,profile)
@@ -106,7 +103,7 @@ def execute_selected(path,planning_directory,config=None):
     from pathlib import Path
     from .problem_io import load_problem
     from .contracts import Candidate
-    from .api import boundary_codec
+    from .api import task_codec
     from .physics import DifferentiableTree
     from .propagation import Propagator
     from .geometry import Geometry
@@ -121,9 +118,9 @@ def execute_selected(path,planning_directory,config=None):
     manifest=json.loads((planning_directory/'planning_manifest.json').read_text(encoding='utf-8'));profile=manifest['profile']
     with np.load(folder/'candidate.npz') as data:candidate=Candidate(data['control'],float(data['duration']),int(data['seed']))
     if candidate.identity!=planned['records'][index]['identity']:raise ValueError('SELECTED_CANDIDATE_HASH_CHANGED')
-    codec=boundary_codec(r,snapshot,task.duration,len(candidate.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),reference_start=task.reference_start,terminal_policy=task.terminal_policy)
+    codec=task_codec(r,snapshot,task,len(candidate.control),origin=manifest['budget'].get('boundary_origin','pivot_zero'),parameter_basis=manifest.get('parameter_basis','control'))
     from .propagation import FullStatePropagation
-    prop=(FullStatePropagation(DifferentiableTree(r),snapshot,physics_dt=manifest['budget'].get('prediction_dt',.002),mass_refresh_steps=manifest['budget'].get('mass_refresh_steps',1),target_force_pulses=task.target_force_pulses) if manifest.get('physics_backend')=='full_state' else Propagator(DifferentiableTree(r),snapshot))
+    prop=(FullStatePropagation(DifferentiableTree(r),snapshot,physics_dt=manifest['budget'].get('prediction_dt',.002),mass_refresh_steps=manifest['budget'].get('mass_refresh_steps',1),target_force_pulses=task.target_force_pulses) if manifest.get('physics_backend')=='full_state' else Propagator(DifferentiableTree(r),snapshot,target_force_pulses=task.target_force_pulses))
     validation=validate(candidate,snapshot,task,prop,codec,Geometry(r),profile)
     atomic_json(path/'validation_before_execution.json',validation)
     if validation['status']!='PLAN_VALID':return dict(passed=False,status='PRE_EXECUTION_REJECTED',validation=validation)

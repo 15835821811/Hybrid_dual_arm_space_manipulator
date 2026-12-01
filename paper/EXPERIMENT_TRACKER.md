@@ -1,9 +1,17 @@
-# 持续工程交付进度
+# FFGD 论文实验追踪
 
-|阶段|真实状态|证据与下一步|
-|---|---|---|
-|D1 diffusion_demo_001|FINISHED / EXECUTION_VERIFIED|366.5秒；5提案2合格，1执行13750步与完整836重放13750步通过；双视频/交互/7组曲线完成；独立C1 yes/high|
-|D2 terminal_tracking_001|已实际后台启动；状态以status为准|182源码/94输入，8软件/初始化检查通过；真实27.5秒末态接原七航点27秒，最多27000新原生含重放；继承卫星零速度，移动卫星不冒充通过|
-|D3 原五障碍|未启动|保留原任务与缺口，不以优势为门|
+2026-12-01。协议见 [实验计划](EXPERIMENT_PLAN.md)。
 
-无新训练、扩库、优势对照或TEST。D1完成resume唯一核验191文件不变。原用户修改保留，源码依据提交加冻结zip/hash。报告ff_prior_diffusion_demo/docs/ANALYSIS.md；新独立审查paper/review-traces/experiment-result-to-claim/20261022_diffusion_demo。动态与静态系统贡献分开，长期工程未完成。
+| 编号 | 阶段 | 任务 | 数据 | 主要产出 | 优先级 | 状态 |
+|---|---|---|---|---|---|---|
+| R000 | 现有证据 | 扩散的物理引导开关，六条入选候选执行重放 | 6 个已观察任务 × 2 种子 | 0/12 与 12/12 严格通过，6/6 入选执行通过 | 已完成 | DONE |
+| R001 | P0 | 接通两组基线，核对端点编码、DDIM、物理预算和墙钟 | 6 个已观察任务 × 2 种子 × 4 组 | 完整 12/12、五次优化 12/12、后精化 11/12、裸生成 0/12 | 必做 | DONE |
+| R002 | P0 | 用轨迹对测量自由漂浮路径依赖并校准压力工况 | 同关节端点不同曲线，另含高耦合开发例 | 既有 VAL 的 1,024 条替代轨迹中 161 条超过 5 mm，压力开发例待补 | 必做 | PARTIAL |
+| R003 | P1 | 冻结测试任务，跑四组同预算对照 | 独立测试，24 任务 × 3 种子 | 完整 42/72、五次优化 39/72、后精化 40/72、裸生成 0/72，两项主要增益假设均待证 | 必做 | DONE |
+| R004 | P2 | 在原生力矩仿真复核正式计划 | 测试集预定子集 | 实际误差、净空、饱和及重放 | 必做 | TODO |
+| R005 | P2 | 单模态或耦合消融 | 对应主表后待验证主张 | 必要的归因证据 | 条件项 | TODO |
+| R006 | P2 | 刚性臂捕获与连续体七航点 | 固定应用场景 | 应用结果与图示 | 扩展项 | TODO |
+
+R000 原始数据见 [工程验收](../artifacts/ffgd/joint_pair_scope/engineering_summary.json) 和 [配对审计](../artifacts/ffgd/joint_pair_scope/paired_audit.json)。R001 数字与复验见 [六任务同预算报告](EXPERIMENT_RESULTS_JOINT_PAIR_DEV.md)。
+
+R003 见 [冻结协议](EXPERIMENT_TEST24_PROTOCOL.md)、[24 个测试任务](../artifacts/ffgd/paper_test24/frozen_v1/holdout_manifest.json) 和 [四组同预算结果](EXPERIMENT_RESULTS_JOINT_PAIR_TEST24.md)。

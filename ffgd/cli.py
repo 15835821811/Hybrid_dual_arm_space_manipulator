@@ -3,6 +3,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from .orchestration import ROOT,read_state,unit
 
 
@@ -14,9 +15,17 @@ def main(argv=None):
     t.add_argument('--planning-margins')
     t.add_argument('--free-coordinate-schema',choices=['physical_position_v1','duration_squared_v1'],default='physical_position_v1')
     t.add_argument('--task-objective',choices=['center_squared','tolerance_squared_hinge'],default='center_squared')
+    workflow=sub.add_parser('workflow',help='plan, independently validate, execute and replay a public task')
+    workflow.add_argument('--config',required=True,help='planning configuration')
+    workflow.add_argument('--task',required=True,help='public task JSON')
+    workflow.add_argument('--execution-config',help='native execution configuration')
     for name in ('data','train','learning-checks','architecture-audit','architecture-io','guidance-diagnostic','condition-diagnostic','weight-diagnostic','guard-diagnostic','collision-diagnostic','mass-rows-diagnostic','full-state-diagnostic','momentum-diagnostic','plan','validate','execute','replay','validate-chain','continue-state','benchmark','report','resume'):
         s=sub.add_parser(name);s.add_argument('--config');s.add_argument('--run');s.add_argument('--task');s.add_argument('--unit')
+        if name=='train':s.add_argument('--dataset',help='dataset run directory when the config does not pin it')
     args=p.parse_args(argv)
+    if args.command=='workflow':
+        from .pipeline import run_application
+        return run_application(args.config,args.task,args.execution_config)
     if args.command=='init':
         from .orchestration import initialize
         print(json.dumps(initialize(),indent=2,ensure_ascii=False));return 0
@@ -39,17 +48,24 @@ def main(argv=None):
         if not args.config:p.error('benchmark requires an explicit comparison config')
         config=json.loads(Path(args.config).read_text(encoding='utf-8-sig'))
         planning=json.loads(Path(config['planning_config']).read_text(encoding='utf-8-sig'))
-        from .baselines.compare import run
-        return unit('baseline_comparison',lambda path:run(path,config),dict(max_wall_seconds=planning['budget']['max_wall_seconds']+60,
+        def benchmark(path):
+            started_at=time.perf_counter()
+            from .baselines.compare import run_guarded
+            return run_guarded(path,args.config,config,planning,started_at=started_at)
+        return unit('baseline_comparison',benchmark,dict(max_wall_seconds=planning['budget']['max_wall_seconds']+60,
                     candidates=len(planning['budget']['seeds']),method=config['method'],reserved_cpus=planning['budget'].get('cpu_threads',1)))
     if args.command=='doctor':
         from .calibration import doctor
         return unit('doctor',doctor,dict(max_wall_seconds=180,max_workers=1))
     if args.command=='data':
-        from .data import generate,reencode_origin,merge_prior,reencode_duration_coordinates,reencode_free_terminal
+        from .data import generate,generate_multimodal,reencode_origin,merge_prior,reencode_duration_coordinates,reencode_free_terminal
         from pathlib import Path
         if not args.config:p.error('data requires --config')
         config=json.loads(Path(args.config).read_text(encoding='utf-8-sig'))
+        if config.get('operation') in ('generate_multimodal','generate_joint_pairs'):
+            name='joint_pair_prior' if config['operation']=='generate_joint_pairs' else 'multimodal_prior'
+            return unit(name,lambda path:generate_multimodal(path,config,args.run),
+                        dict(max_wall_seconds=config['max_wall_seconds'],max_families=config['max_families']))
         if config.get('operation')=='reencode_free_terminal':
             if args.run:p.error('free-terminal reencoding does not support --run resume')
             return unit('prior_free_terminal_reencoding',lambda path:reencode_free_terminal(path,config),dict(max_wall_seconds=config['max_wall_seconds'],new_physical_trajectories=0))
@@ -68,7 +84,9 @@ def main(argv=None):
         from pathlib import Path
         if not args.config:p.error('train requires --config')
         config=json.loads(Path(args.config).read_text(encoding='utf-8-sig'))
-        return unit('training',lambda path:train(path,config,args.run),dict(max_wall_seconds=config['max_wall_seconds'],updates=config['updates']))
+        if args.dataset:config['dataset']=str(Path(args.dataset).resolve(strict=True))
+        if not config.get('dataset'):p.error('train requires a dataset in its config or --dataset')
+        return unit('training',lambda path:train(path,config,args.run),dict(max_wall_seconds=config['max_wall_seconds'],updates=config['updates'],reserved_cpus=config.get('cpu_threads',1)))
     if args.command=='learning-checks':
         from .learning_checks import run
         from pathlib import Path
@@ -150,11 +168,13 @@ def main(argv=None):
         submitted=json.loads(Path(args.task).read_text(encoding='utf-8-sig'))
         seeds=tuple(config['budget'].get('seeds',(13001,13002,13003,13004,13005)))
         def planning(path):
+            started_at=time.perf_counter()
             from .architecture_guard import LegacySentinel
             from .orchestration import atomic_json
             allowed=[args.config,args.task,config['profile'],config['checkpoint'],Path(config['checkpoint']).with_suffix('.identity.json')]
             if 'snapshot_file' in submitted.get('initial',{}):allowed.append(Path(args.task).parent/submitted['initial']['snapshot_file'])
-            sentinel=LegacySentinel(allowed_data_reads=allowed,output_directory=path)
+            sentinel=LegacySentinel(allowed_data_reads=allowed,output_directory=path,
+                                    call_backend=config.get('call_audit_backend','profile'))
             try:
                 with sentinel:
                     from .problem_io import load_problem,planning_config
@@ -167,7 +187,7 @@ def main(argv=None):
                     problem['initial']={'snapshot_file':'initial_state.npz'}
                     atomic_json(path/'problem.json',problem)
                     profile=json.loads(Path(config['profile']).read_text(encoding='utf-8-sig'))
-                    candidate,result=plan(robot,snapshot,task,config['checkpoint'],budget,profile,path,config.get('device','cpu'),config.get('disabled_guide_terms',()),config.get('guide_weights'),config.get('physics_backend','eager'),config.get('collision_aggregation','pair_mean'),config.get('joint_peak_penalty',False),config.get('task_objective','center_squared'),config.get('planning_margins'),config.get('compiled_full_step',False))
+                    candidate,result=plan(robot,snapshot,task,config['checkpoint'],budget,profile,path,config.get('device','cpu'),config.get('disabled_guide_terms',()),config.get('guide_weights'),config.get('physics_backend','eager'),config.get('collision_aggregation','pair_mean'),config.get('joint_peak_penalty',False),config.get('task_objective','center_squared'),config.get('planning_margins'),config.get('compiled_full_step',False),detailed_diagnostics=config.get('detailed_diagnostics',False),started_at=started_at)
             except Exception as error:
                 from .architecture_guard import ArchitectureViolation
                 result_file=path/'planning_result.json'

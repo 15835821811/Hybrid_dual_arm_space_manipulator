@@ -1,8 +1,27 @@
 """Software mechanism tests only; random networks are NOT learned-plan evidence."""
 import numpy as np
 import torch
-from ffgd.diffusion import sample,SamplingBudget
+from ffgd.diffusion import balanced_gradient,sample,SamplingBudget
 from ffgd.model import ConditionalDenoiser
+
+
+def test_late_conflict_correction_lowers_both_active_terms():
+    weights=dict(task=1.,joint=1.)
+
+    def direction(correct_conflicts):
+        x=torch.zeros(2,dtype=torch.float64,requires_grad=True)
+        task=(1.+x[0]).square()
+        joint=(.5-x[0]+.8*x[1]).square()
+        return balanced_gradient(dict(task=task,joint=joint,total=task+joint),x,weights,None,
+                                 correct_conflicts=correct_conflicts)
+
+    original,_,_=direction(False)
+    corrected,effective,diagnostic=direction(True)
+    joint_gradient=torch.tensor([-1.,.8],dtype=original.dtype)
+    assert joint_gradient@original<0<joint_gradient@corrected
+    assert corrected[0]>0
+    assert effective['joint']>weights['joint']
+    assert diagnostic['joint']['conflict_adjustment']>0
 
 
 def test_guide_consumed_by_later_network_and_exact_calls():

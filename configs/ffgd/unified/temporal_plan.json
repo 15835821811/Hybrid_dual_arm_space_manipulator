@@ -1,0 +1,32 @@
+{
+  "schema": "ffgd_planning_budget_v1",
+  "checkpoint": "artifacts/ffgd/runs/20261130T055206_training_f50f7c/best.pt",
+  "profile": "configs/ffgd/numerical_profile_v1.json",
+  "device": "cpu",
+  "physics_backend": "batched_full_path",
+  "collision_aggregation": "pair_mean_plus_max_time_peak",
+  "joint_peak_penalty": true,
+  "planning_margins": {
+    "derivative_limit_fraction": 0.70
+  },
+  "budget": {
+    "seeds": [76141],
+    "control_points": 24,
+    "intervals": 32,
+    "max_wall_seconds": 900,
+    "cpu_threads": 4,
+    "sampling": {
+      "steps": 32,
+      "guide_steps": 12,
+      "updates_per_step": 2,
+      "line_trials": 2,
+      "step_size": 1.5,
+      "max_update_norm": 2.0,
+      "max_control_change": 0.16,
+      "step_rule": "polyak",
+      "acceleration_metric_weight": 48.0,
+      "local_metric": "instantaneous_multispace",
+      "guidance_transport": "retain_network_noise"
+    }
+  }
+}

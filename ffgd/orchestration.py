@@ -31,7 +31,7 @@ def read_state(): return json.loads((ORCH/'state.json').read_text(encoding='utf-
 def repository_identity(root=ROOT):
     """Do not mistake an enclosing repository for a standalone source bundle."""
     try:
-        top=Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],cwd=root,text=True,stderr=subprocess.DEVNULL).strip()).resolve()
+        top=Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],cwd=root,encoding='utf-8',stderr=subprocess.DEVNULL).strip()).resolve()
         if top!=Path(root).resolve():return dict(kind='SOURCE_BUNDLE',head=None,branch=None)
         head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True,stderr=subprocess.DEVNULL).strip()
         branch=subprocess.check_output(['git','branch','--show-current'],cwd=root,text=True,stderr=subprocess.DEVNULL).strip()
@@ -50,7 +50,7 @@ def initialize():
         overall_status='NOT_STARTED',architecture_status='NOT_RUN',engineering_status='NOT_STARTED',learning_benefit_status='NOT_RUN',current_milestone='M0',
         workspace=dict(path=str(ROOT),branch=identity['branch'],head=identity['head'],kind=identity['kind'],user_changes_reviewed=False),
         source_contract=dict(master_sha256=hashlib.sha256(master.read_bytes()).hexdigest()),
-        milestones={f'M{i}':dict(status='NOT_STARTED' if i==0 else 'NOT_RUN',evidence=[],open_failures=[]) for i in range(9)},
+        milestones={f'M{i}':dict(status='NOT_STARTED' if i==0 else 'NOT_RUN',evidence=[],open_failures=[]) for i in range(7)},
         active_unit=None,owned_processes=[],latest_verified_checkpoint=None,external_blockers=[],completion_evidence=None,
         next_action='Run doctor, verify declared assets/config/checkpoint, then the explicit engineering commands. No milestone is pre-certified.',
         last_update_utc=utc())

@@ -3,6 +3,10 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.interpolate import BSpline
 from scipy.linalg import qr
+from scipy.fft import dct
+
+
+BOUNDARY_ORIGINS = ('pivot_zero', 'initial_position', 'joint_endpoints')
 
 
 def knots(n, degree=3):
@@ -20,6 +24,12 @@ def basis(n, times, duration, derivative=0):
     return BSpline(knots(n), np.eye(n), 3)(t/duration, nu=derivative) / duration**derivative
 
 
+def derivative_control_operator(n, duration, order):
+    """Map controls to the convex hull coefficients of a physical derivative."""
+    spline = BSpline(knots(n), np.eye(n), 3)
+    return spline.derivative(order).c[:n-order] / duration**order
+
+
 @dataclass(frozen=True)
 class Boundary:
     time: float
@@ -34,8 +44,10 @@ class BoundaryCodec:
     Pivoted elimination is deterministic for the fixed boundary template.
     Dependent consistent rows are accepted; conflicting rows are rejected.
     """
-    def __init__(self, n, dof, duration, boundaries, origin='pivot_zero'):
-        if origin not in ('pivot_zero','initial_position'):raise ValueError('unknown boundary coordinate origin')
+    def __init__(self, n, dof, duration, boundaries, origin='pivot_zero', *, parameter_basis='control', nominal_joint_goal=None):
+        if origin not in BOUNDARY_ORIGINS:raise ValueError('unknown boundary coordinate origin')
+        if (origin=='joint_endpoints') != (nominal_joint_goal is not None):raise ValueError('nominal joint goal and endpoint origin must agree')
+        if parameter_basis not in ('control','cosine','interior_cosine'):raise ValueError('unknown boundary parameter basis')
         boundaries=tuple(boundaries)
         self.origin=origin
         self.n, self.dof, self.duration = n, dof, float(duration)
@@ -83,15 +95,28 @@ class BoundaryCodec:
                 raise ValueError("inconsistent boundary constraints")
         else:
             self.rank = 0; self.offset = np.zeros(n*dof); self.N = np.eye(n*dof)
+            free = np.arange(n*dof)
+        if parameter_basis!='control':
+            # Rotate the interior coordinates while keeping the terminal block
+            # separate when the nominal endpoint has its own correction scale.
+            eligible=free//dof<n-3 if parameter_basis=='interior_cosine' else np.ones(len(free),dtype=bool)
+            for joint in range(dof):
+                columns=np.flatnonzero((free%dof==joint)&eligible)
+                if len(columns):
+                    transform=dct(np.eye(len(columns)),axis=0,norm='ortho')
+                    self.N[:,columns]=self.N[:,columns]@transform.T
         self.free_dim = self.N.shape[1]
-        if origin=='initial_position':
-            # Change only the affine coordinate origin, never the admissible
-            # trajectory set or its full nullspace. Anchor uses initial position
-            # only; it receives no goal, historical path or scene identifier.
+        if origin!='pivot_zero':
+            # The origin shifts coordinate units. It does not add a trajectory
+            # constraint or an interpolation through the free interior controls.
             initial={j:value for bc in boundaries if bc.time==0 and bc.derivative==0 for j,value in zip(bc.joints,bc.values)}
             if set(initial)!=set(range(dof)):raise ValueError('initial-position origin requires complete initial position')
-            anchor=np.tile([initial[j] for j in range(dof)],n)
-            self.offset=self.offset+self.N@(self.N.T@(anchor-self.offset))
+            anchor=np.tile([initial[j] for j in range(dof)],(n,1))
+            if nominal_joint_goal is not None:
+                goal=np.asarray(nominal_joint_goal,dtype=float)
+                if goal.shape!=(dof,) or not np.isfinite(goal).all():raise ValueError('invalid nominal joint goal')
+                anchor[-3:]=goal
+            self.offset=self.offset+self.N@(self.N.T@(anchor.ravel()-self.offset))
             if np.max(abs(self.A@self.offset-self.b))>1e-10:raise ValueError('coordinate origin violates boundary')
 
     def decode(self, z):

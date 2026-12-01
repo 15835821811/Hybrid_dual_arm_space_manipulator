@@ -1,0 +1,3075 @@
+{
+  "comparison_sha256": "a9189b94cefcb57e1f268e3d34db623200e0cc6ea8dd1206a53b9d3acfc2ca59",
+  "audit": {
+    "tasks": 24,
+    "requested_candidates": 288,
+    "validation_reports": 288,
+    "post_initial_bitwise_matches": 72
+  },
+  "analysis_source_sha256": "2d2012945a6889295f9994dfe66af2ccb32f910ae924e14a8235fcc9643ce7c5",
+  "frozen_analysis_source_sha256": "6ac226b0b386e91bd5a9459a18d2efaf6f59445404d1f9152221f3e207da5d81",
+  "practical_rate_difference": 0.1,
+  "contrasts": {
+    "learned_initialization": {
+      "candidate": "post",
+      "comparator": "quintic",
+      "candidate_rate": {
+        "difference": 0.013888888888888888,
+        "ci95": [
+          -0.09722222222222222,
+          0.125
+        ],
+        "better_tasks": 4,
+        "tied_tasks": 17,
+        "worse_tasks": 3
+      },
+      "task_rate": {
+        "difference": 0.125,
+        "ci95": [
+          0.0,
+          0.25
+        ],
+        "better_tasks": 3,
+        "tied_tasks": 21,
+        "worse_tasks": 0
+      },
+      "first_pass_restricted_seconds": {
+        "difference": -50.964242712483006,
+        "ci95": [
+          -103.66885373309809,
+          -1.5191106766475158
+        ],
+        "better_tasks": 7,
+        "tied_tasks": 7,
+        "worse_tasks": 10
+      },
+      "exact_task_sign_p": 1.0,
+      "holm_adjusted_p": 1.0,
+      "positive_rate_benefit_supported": false
+    },
+    "in_denoising": {
+      "candidate": "guided",
+      "comparator": "post",
+      "candidate_rate": {
+        "difference": 0.027777777777777776,
+        "ci95": [
+          -0.027777777777777776,
+          0.08333333333333333
+        ],
+        "better_tasks": 4,
+        "tied_tasks": 18,
+        "worse_tasks": 2
+      },
+      "task_rate": {
+        "difference": 0.041666666666666664,
+        "ci95": [
+          0.0,
+          0.125
+        ],
+        "better_tasks": 1,
+        "tied_tasks": 23,
+        "worse_tasks": 0
+      },
+      "first_pass_restricted_seconds": {
+        "difference": -14.482327566688278,
+        "ci95": [
+          -46.11040437304273,
+          1.9858700956063295
+        ],
+        "better_tasks": 7,
+        "tied_tasks": 6,
+        "worse_tasks": 11
+      },
+      "exact_task_sign_p": 0.6875,
+      "holm_adjusted_p": 1.0,
+      "positive_rate_benefit_supported": false
+    },
+    "complete_vs_quintic": {
+      "candidate": "guided",
+      "comparator": "quintic",
+      "candidate_rate": {
+        "difference": 0.041666666666666664,
+        "ci95": [
+          -0.06944444444444445,
+          0.15277777777777776
+        ],
+        "better_tasks": 5,
+        "tied_tasks": 16,
+        "worse_tasks": 3
+      },
+      "task_rate": {
+        "difference": 0.16666666666666666,
+        "ci95": [
+          0.041666666666666664,
+          0.3333333333333333
+        ],
+        "better_tasks": 4,
+        "tied_tasks": 20,
+        "worse_tasks": 0
+      },
+      "first_pass_restricted_seconds": {
+        "difference": -65.44657027917128,
+        "ci95": [
+          -128.9346154673949,
+          -13.209362485948093
+        ],
+        "better_tasks": 7,
+        "tied_tasks": 6,
+        "worse_tasks": 11
+      },
+      "exact_task_sign_p": 0.671875
+    },
+    "physical_guidance": {
+      "candidate": "guided",
+      "comparator": "bare",
+      "candidate_rate": {
+        "difference": 0.5833333333333334,
+        "ci95": [
+          0.4166666666666667,
+          0.75
+        ],
+        "better_tasks": 18,
+        "tied_tasks": 6,
+        "worse_tasks": 0
+      },
+      "task_rate": {
+        "difference": 0.75,
+        "ci95": [
+          0.5833333333333334,
+          0.9166666666666666
+        ],
+        "better_tasks": 18,
+        "tied_tasks": 6,
+        "worse_tasks": 0
+      },
+      "first_pass_restricted_seconds": {
+        "difference": -310.1888015375104,
+        "ci95": [
+          -378.9057304435477,
+          -238.8631671718838
+        ],
+        "better_tasks": 18,
+        "tied_tasks": 6,
+        "worse_tasks": 0
+      },
+      "exact_task_sign_p": 7.62939453125e-06
+    }
+  },
+  "overall": {
+    "bare": {
+      "candidates": 72,
+      "candidate_passes": 0,
+      "tasks": 24,
+      "tasks_passed": 0,
+      "candidate_statuses": {
+        "REJECTED": 72
+      },
+      "failed_gates": {
+        "task": 72,
+        "geometry": 17,
+        "acceleration": 8
+      },
+      "all_candidates": {
+        "terminal_position_mm": {
+          "n": 72,
+          "minimum": 14.336735737253528,
+          "median": 55.949912745368806,
+          "maximum": 126.99961310783051
+        },
+        "terminal_rotation_deg": {
+          "n": 72,
+          "minimum": 0.7690569552609433,
+          "median": 2.340443048675964,
+          "maximum": 4.823073798846381
+        },
+        "clearance_m": {
+          "n": 72,
+          "minimum": -0.07664955596895313,
+          "median": 0.008463369531388504,
+          "maximum": 0.008541621383541476
+        },
+        "torque_ratio": {
+          "n": 72,
+          "minimum": 0.004084475754011311,
+          "median": 0.037333500933382696,
+          "maximum": 0.2665070818027626
+        },
+        "velocity_ratio": {
+          "n": 72,
+          "minimum": 0.18060670916371035,
+          "median": 0.3698869849702733,
+          "maximum": 0.7791863529542357
+        },
+        "acceleration_ratio": {
+          "n": 72,
+          "minimum": 0.08669122039858035,
+          "median": 0.3852622348316387,
+          "maximum": 1.0472264583705102
+        }
+      },
+      "candidate_wall_seconds": {
+        "n": 72,
+        "minimum": 1.4273415000061505,
+        "median": 2.0046555000008084,
+        "maximum": 7.767976299975999
+      },
+      "task_wall_seconds": {
+        "n": 24,
+        "minimum": 12.041244800027926,
+        "median": 12.934089249989484,
+        "maximum": 19.72560310002882
+      },
+      "first_pass_seconds": null,
+      "wall_curve": [
+        {
+          "seconds": 15,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 30,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 60,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 120,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 240,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 450,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        }
+      ]
+    },
+    "quintic": {
+      "candidates": 72,
+      "candidate_passes": 39,
+      "tasks": 24,
+      "tasks_passed": 14,
+      "candidate_statuses": {
+        "PLAN_VALID": 39,
+        "REJECTED": 33
+      },
+      "failed_gates": {
+        "task": 31,
+        "geometry": 8,
+        "velocity": 7,
+        "acceleration": 10
+      },
+      "all_candidates": {
+        "terminal_position_mm": {
+          "n": 72,
+          "minimum": 2.3205656994047126,
+          "median": 4.756796895897719,
+          "maximum": 41.905173056221365
+        },
+        "terminal_rotation_deg": {
+          "n": 72,
+          "minimum": 0.5482999336954903,
+          "median": 0.6522514427689425,
+          "maximum": 2.917664825305404
+        },
+        "clearance_m": {
+          "n": 72,
+          "minimum": -0.025450326545875764,
+          "median": 0.008462592217590239,
+          "maximum": 0.00851652857643648
+        },
+        "torque_ratio": {
+          "n": 72,
+          "minimum": 0.005936972555734223,
+          "median": 0.06603205172815096,
+          "maximum": 0.4139360634600683
+        },
+        "velocity_ratio": {
+          "n": 72,
+          "minimum": 0.05213730241466591,
+          "median": 0.3496303095795177,
+          "maximum": 1.0971294271673036
+        },
+        "acceleration_ratio": {
+          "n": 72,
+          "minimum": 0.025770048394458286,
+          "median": 0.46555123441624846,
+          "maximum": 1.7036210436569834
+        }
+      },
+      "candidate_wall_seconds": {
+        "n": 72,
+        "minimum": 16.045469700009562,
+        "median": 21.282070099987322,
+        "maximum": 50.10860620002495
+      },
+      "task_wall_seconds": {
+        "n": 24,
+        "minimum": 56.08757880004123,
+        "median": 72.65679615002591,
+        "maximum": 153.2087753000087
+      },
+      "first_pass_seconds": {
+        "n": 14,
+        "minimum": 23.90390119998483,
+        "median": 25.341529049997916,
+        "maximum": 85.19168829999398
+      },
+      "wall_curve": [
+        {
+          "seconds": 15,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 30,
+          "candidate_passes": 12,
+          "tasks_passed": 12
+        },
+        {
+          "seconds": 60,
+          "candidate_passes": 28,
+          "tasks_passed": 13
+        },
+        {
+          "seconds": 120,
+          "candidate_passes": 39,
+          "tasks_passed": 14
+        },
+        {
+          "seconds": 240,
+          "candidate_passes": 39,
+          "tasks_passed": 14
+        },
+        {
+          "seconds": 450,
+          "candidate_passes": 39,
+          "tasks_passed": 14
+        }
+      ]
+    },
+    "post": {
+      "candidates": 72,
+      "candidate_passes": 40,
+      "tasks": 24,
+      "tasks_passed": 17,
+      "candidate_statuses": {
+        "PLAN_VALID": 40,
+        "REJECTED": 31,
+        "INCOMPLETE_VALIDATION": 1
+      },
+      "failed_gates": {
+        "velocity": 9,
+        "acceleration": 15,
+        "geometry": 16,
+        "task": 23
+      },
+      "all_candidates": {
+        "terminal_position_mm": {
+          "n": 71,
+          "minimum": 2.9829584434602294,
+          "median": 4.0954704291534565,
+          "maximum": 42.67887631003353
+        },
+        "terminal_rotation_deg": {
+          "n": 71,
+          "minimum": 0.34976682483619287,
+          "median": 0.6561578112644583,
+          "maximum": 2.967108601257843
+        },
+        "clearance_m": {
+          "n": 71,
+          "minimum": -0.03256058382476481,
+          "median": 0.008462012305410323,
+          "maximum": 0.008540640198509388
+        },
+        "torque_ratio": {
+          "n": 71,
+          "minimum": 0.006687760629144257,
+          "median": 0.09523591711611386,
+          "maximum": 0.7585136770747076
+        },
+        "velocity_ratio": {
+          "n": 72,
+          "minimum": 0.187421646436628,
+          "median": 0.5663242726536092,
+          "maximum": 1.4933165487628766
+        },
+        "acceleration_ratio": {
+          "n": 72,
+          "minimum": 0.09038241403477176,
+          "median": 0.7464818479435552,
+          "maximum": 2.7340368145392944
+        }
+      },
+      "candidate_wall_seconds": {
+        "n": 72,
+        "minimum": 16.633966299996246,
+        "median": 21.412221949984087,
+        "maximum": 55.66892409999855
+      },
+      "task_wall_seconds": {
+        "n": 24,
+        "minimum": 58.70187099999748,
+        "median": 88.66115575001459,
+        "maximum": 147.258195900009
+      },
+      "first_pass_seconds": {
+        "n": 17,
+        "minimum": 24.470286700001452,
+        "median": 25.974889200006146,
+        "maximum": 70.63563999999315
+      },
+      "wall_curve": [
+        {
+          "seconds": 15,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 30,
+          "candidate_passes": 12,
+          "tasks_passed": 12
+        },
+        {
+          "seconds": 60,
+          "candidate_passes": 27,
+          "tasks_passed": 15
+        },
+        {
+          "seconds": 120,
+          "candidate_passes": 40,
+          "tasks_passed": 17
+        },
+        {
+          "seconds": 240,
+          "candidate_passes": 40,
+          "tasks_passed": 17
+        },
+        {
+          "seconds": 450,
+          "candidate_passes": 40,
+          "tasks_passed": 17
+        }
+      ]
+    },
+    "guided": {
+      "candidates": 72,
+      "candidate_passes": 42,
+      "tasks": 24,
+      "tasks_passed": 18,
+      "candidate_statuses": {
+        "PLAN_VALID": 42,
+        "REJECTED": 28,
+        "INCOMPLETE_VALIDATION": 2
+      },
+      "failed_gates": {
+        "geometry": 18,
+        "task": 20,
+        "acceleration": 13,
+        "velocity": 5
+      },
+      "all_candidates": {
+        "terminal_position_mm": {
+          "n": 70,
+          "minimum": 2.719716307197509,
+          "median": 4.566033810031286,
+          "maximum": 34.85265878671352
+        },
+        "terminal_rotation_deg": {
+          "n": 70,
+          "minimum": 0.4970815291871862,
+          "median": 0.6531330542975651,
+          "maximum": 2.4779932825765325
+        },
+        "clearance_m": {
+          "n": 70,
+          "minimum": -0.06300294500583672,
+          "median": 0.008463424365378149,
+          "maximum": 0.008540648417424681
+        },
+        "torque_ratio": {
+          "n": 70,
+          "minimum": 0.008331749703126666,
+          "median": 0.0988429416211418,
+          "maximum": 0.44924271740097294
+        },
+        "velocity_ratio": {
+          "n": 72,
+          "minimum": 0.16861283384847356,
+          "median": 0.5231267809414645,
+          "maximum": 1.4700702961937948
+        },
+        "acceleration_ratio": {
+          "n": 72,
+          "minimum": 0.07587577523181571,
+          "median": 0.6457371152545456,
+          "maximum": 2.9068050043814715
+        }
+      },
+      "candidate_wall_seconds": {
+        "n": 72,
+        "minimum": 17.10633089998737,
+        "median": 26.578074249991914,
+        "maximum": 58.70937280001817
+      },
+      "task_wall_seconds": {
+        "n": 24,
+        "minimum": 61.36568540002918,
+        "median": 97.58584679997875,
+        "maximum": 156.71740959997987
+      },
+      "first_pass_seconds": {
+        "n": 18,
+        "minimum": 25.456310499983374,
+        "median": 28.59496054999181,
+        "maximum": 74.18320999998832
+      },
+      "wall_curve": [
+        {
+          "seconds": 15,
+          "candidate_passes": 0,
+          "tasks_passed": 0
+        },
+        {
+          "seconds": 30,
+          "candidate_passes": 11,
+          "tasks_passed": 11
+        },
+        {
+          "seconds": 60,
+          "candidate_passes": 24,
+          "tasks_passed": 15
+        },
+        {
+          "seconds": 120,
+          "candidate_passes": 41,
+          "tasks_passed": 18
+        },
+        {
+          "seconds": 240,
+          "candidate_passes": 42,
+          "tasks_passed": 18
+        },
+        {
+          "seconds": 450,
+          "candidate_passes": 42,
+          "tasks_passed": 18
+        }
+      ]
+    }
+  },
+  "by_stratum": {
+    "standard_roomy": {
+      "bare": {
+        "candidates": 18,
+        "candidate_passes": 0,
+        "tasks": 6,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 18
+        },
+        "failed_gates": {
+          "task": 18,
+          "geometry": 2
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 21.977449579189226,
+            "median": 63.48813538281392,
+            "maximum": 116.6096732183104
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 1.1852893021185384,
+            "median": 2.3457252983057577,
+            "maximum": 4.823073798846381
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.05384728533533906,
+            "median": 0.008469044302306074,
+            "maximum": 0.008507049495771137
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.004084475754011311,
+            "median": 0.021973357524626563,
+            "maximum": 0.05508124321542635
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.18401463317980143,
+            "median": 0.26451748447762136,
+            "maximum": 0.3220361209924739
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.08832702392630447,
+            "median": 0.15258919704512208,
+            "maximum": 0.21947733129766336
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 1.474364199966658,
+          "median": 2.0382566500047687,
+          "maximum": 7.767976299975999
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 12.60385029995814,
+          "median": 13.191816249978729,
+          "maximum": 19.72560310002882
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 18,
+        "candidate_passes": 12,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 12,
+          "REJECTED": 6
+        },
+        "failed_gates": {
+          "task": 6,
+          "geometry": 1
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.611576532377554,
+            "median": 4.8259565594829725,
+            "maximum": 9.213181158263911
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.5809619504391511,
+            "median": 0.6450985310423536,
+            "maximum": 0.7555992512203912
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.002145421898311005,
+            "median": 0.008468813846196766,
+            "maximum": 0.008513110189522536
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.009717837412438524,
+            "median": 0.043012018230368244,
+            "maximum": 0.1558361107311738
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.08613324728640398,
+            "median": 0.2536081767358911,
+            "maximum": 0.6506518272719646
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.05657348705425179,
+            "median": 0.22467228556488034,
+            "maximum": 0.7896395722490945
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 16.495398300001398,
+          "median": 18.287481200008187,
+          "maximum": 34.35187150002457
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 57.21986210002797,
+          "median": 60.669263299991144,
+          "maximum": 109.13271740003256
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 23.995625799987465,
+          "median": 25.21637969999574,
+          "maximum": 27.914145999995526
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 12,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 12,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 12,
+            "tasks_passed": 4
+          }
+        ]
+      },
+      "post": {
+        "candidates": 18,
+        "candidate_passes": 10,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 10,
+          "REJECTED": 8
+        },
+        "failed_gates": {
+          "velocity": 1,
+          "acceleration": 1,
+          "geometry": 4,
+          "task": 8
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.5553263221654228,
+            "median": 4.777583949674179,
+            "maximum": 13.306512973618219
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.49033530033846623,
+            "median": 0.6554596774905767,
+            "maximum": 1.0773474592695509
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.022843102762326206,
+            "median": 0.008468970674708063,
+            "maximum": 0.008506754093305546
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.007992541368676638,
+            "median": 0.046406907712770507,
+            "maximum": 0.2933118828452491
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.19081202596358462,
+            "median": 0.3275780859911339,
+            "maximum": 1.2852612455361478
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.09494333794156522,
+            "median": 0.2346102895435287,
+            "maximum": 1.2982868800896368
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 16.633966299996246,
+          "median": 18.773758249997627,
+          "maximum": 55.66892409999855
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 58.99714170000516,
+          "median": 62.04875899999752,
+          "maximum": 136.28138940001372
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 24.87415690004127,
+          "median": 25.857857399998466,
+          "maximum": 26.3499478000449
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 8,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 18,
+        "candidate_passes": 11,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 11,
+          "REJECTED": 7
+        },
+        "failed_gates": {
+          "geometry": 4,
+          "task": 7
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.432811493362088,
+            "median": 4.627961731932356,
+            "maximum": 34.85265878671352
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.4970815291871862,
+            "median": 0.6574404866016277,
+            "maximum": 1.4417244793955493
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.04351796864843278,
+            "median": 0.00846530641715772,
+            "maximum": 0.008505440647171167
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.018591313845621342,
+            "median": 0.05594167082847739,
+            "maximum": 0.18371114902738186
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.224608181055931,
+            "median": 0.3676182661986268,
+            "maximum": 0.8980971608409513
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.1351316205958915,
+            "median": 0.28013352530443614,
+            "maximum": 0.990509311358393
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 18.254045300011057,
+          "median": 19.00276619999204,
+          "maximum": 55.83045410003979
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 62.57097649999196,
+          "median": 63.75850449997233,
+          "maximum": 126.35148459998891
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 25.456310499983374,
+          "median": 25.77067139997962,
+          "maximum": 28.806903499993496
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 11,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 11,
+            "tasks_passed": 4
+          }
+        ]
+      }
+    },
+    "standard_tight": {
+      "bare": {
+        "candidates": 18,
+        "candidate_passes": 0,
+        "tasks": 6,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 18
+        },
+        "failed_gates": {
+          "task": 18,
+          "geometry": 8
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 14.336735737253528,
+            "median": 42.23057435963507,
+            "maximum": 104.86133962476704
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.7690569552609433,
+            "median": 1.460454713329069,
+            "maximum": 4.767519293664863
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.07664955596895313,
+            "median": 0.007546882560257498,
+            "maximum": 0.008541621383541476
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.004574260000308905,
+            "median": 0.013944098691381818,
+            "maximum": 0.05812634645315719
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.18060670916371035,
+            "median": 0.25743621520330173,
+            "maximum": 0.3232367735481716
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.08669122039858035,
+            "median": 0.14858303617789653,
+            "maximum": 0.24710428478685675
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 1.4552792999893427,
+          "median": 1.9929625499935355,
+          "maximum": 3.5594453000230715
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 12.041244800027926,
+          "median": 13.332881900016218,
+          "maximum": 14.562583499995526
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 18,
+        "candidate_passes": 9,
+        "tasks": 6,
+        "tasks_passed": 3,
+        "candidate_statuses": {
+          "PLAN_VALID": 9,
+          "REJECTED": 9
+        },
+        "failed_gates": {
+          "geometry": 6,
+          "task": 9
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.4101586992131585,
+            "median": 4.645044044082312,
+            "maximum": 41.905173056221365
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.6201979414258731,
+            "median": 0.6777158454392764,
+            "maximum": 2.917664825305404
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.025450326545875764,
+            "median": 0.002031018777428433,
+            "maximum": 0.008473711944815858
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.005936972555734223,
+            "median": 0.046435805318528346,
+            "maximum": 0.1944576479702428
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.05213730241466591,
+            "median": 0.360808946499358,
+            "maximum": 0.8000214821564334
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.025770048394458286,
+            "median": 0.2912995545454377,
+            "maximum": 0.8018350649133623
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 16.356228700024076,
+          "median": 29.349215300026117,
+          "maximum": 50.10860620002495
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 56.952879999997094,
+          "median": 98.72645725001348,
+          "maximum": 153.2087753000087
+        },
+        "first_pass_seconds": {
+          "n": 3,
+          "minimum": 24.191463099967223,
+          "median": 25.413613399956375,
+          "maximum": 29.634863600018434
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 3,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 7,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          }
+        ]
+      },
+      "post": {
+        "candidates": 18,
+        "candidate_passes": 11,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 11,
+          "REJECTED": 7
+        },
+        "failed_gates": {
+          "geometry": 6,
+          "task": 6,
+          "velocity": 1
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.417276005378121,
+            "median": 4.02185179395053,
+            "maximum": 42.67887631003353
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.5588047728423593,
+            "median": 0.6684090490580135,
+            "maximum": 2.967108601257843
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.03256058382476481,
+            "median": 0.005169882506460514,
+            "maximum": 0.008540640198509388
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.006687760629144257,
+            "median": 0.03374847696392211,
+            "maximum": 0.19856988815727977
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.187421646436628,
+            "median": 0.3002530229440197,
+            "maximum": 1.0619441235767744
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.09038241403477176,
+            "median": 0.20608071416183332,
+            "maximum": 0.852764247132615
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 16.770262099977117,
+          "median": 21.9238478000334,
+          "maximum": 51.869861499988474
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 58.70187099999748,
+          "median": 86.50925915001426,
+          "maximum": 147.258195900009
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 24.470286700001452,
+          "median": 25.492528650007444,
+          "maximum": 30.66992360004224
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 3,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 11,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 11,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 11,
+            "tasks_passed": 4
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 18,
+        "candidate_passes": 10,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 10,
+          "REJECTED": 8
+        },
+        "failed_gates": {
+          "geometry": 8,
+          "task": 7
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 2.719716307197509,
+            "median": 3.8880047050540414,
+            "maximum": 34.02180583016611
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.5129282714181613,
+            "median": 0.649771950644626,
+            "maximum": 2.4779932825765325
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.06300294500583672,
+            "median": 0.008140788390311864,
+            "maximum": 0.008540648417424681
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.008331749703126666,
+            "median": 0.04170361194785185,
+            "maximum": 0.15535769984941564
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.16861283384847356,
+            "median": 0.43880442878805626,
+            "maximum": 0.813377400979842
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.07587577523181571,
+            "median": 0.29587010458284785,
+            "maximum": 0.6967521111140813
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 17.10633089998737,
+          "median": 20.330834699998377,
+          "maximum": 52.936404299980495
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 61.36568540002918,
+          "median": 89.69665535000968,
+          "maximum": 156.71740959997987
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 25.881265299976803,
+          "median": 25.99140785000054,
+          "maximum": 28.383017599990126
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 10,
+            "tasks_passed": 4
+          }
+        ]
+      }
+    },
+    "short_roomy": {
+      "bare": {
+        "candidates": 18,
+        "candidate_passes": 0,
+        "tasks": 6,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 18
+        },
+        "failed_gates": {
+          "task": 18,
+          "acceleration": 3
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 29.49656040010455,
+            "median": 69.62038786247035,
+            "maximum": 119.53484546755054
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 1.312691055226793,
+            "median": 2.7851116298375613,
+            "maximum": 4.0483160093582065
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": 0.00846141349567289,
+            "median": 0.008463489964798952,
+            "maximum": 0.008505294384916685
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.02645945110926709,
+            "median": 0.10690148819339976,
+            "maximum": 0.2665070818027626
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.416537196392375,
+            "median": 0.6010163829292765,
+            "maximum": 0.6967369889468619
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.5234201848764206,
+            "median": 0.8521257308808771,
+            "maximum": 1.0404605701605947
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 1.4273415000061505,
+          "median": 1.9096563500061166,
+          "maximum": 2.984323799959384
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 12.058546700049192,
+          "median": 12.4163040999847,
+          "maximum": 14.530147599987686
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 18,
+        "candidate_passes": 9,
+        "tasks": 6,
+        "tasks_passed": 3,
+        "candidate_statuses": {
+          "REJECTED": 9,
+          "PLAN_VALID": 9
+        },
+        "failed_gates": {
+          "task": 9,
+          "velocity": 3,
+          "acceleration": 3
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 3.287354060234484,
+            "median": 4.445212963895917,
+            "maximum": 6.18125049382644
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.623649138518329,
+            "median": 0.6536500841488708,
+            "maximum": 0.6942102082978641
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": 0.008462220049499357,
+            "median": 0.008475408920953257,
+            "maximum": 0.008497766780677003
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.02605758627824113,
+            "median": 0.14044958837753999,
+            "maximum": 0.3098605092868213
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.12443842964970787,
+            "median": 0.39262946707125457,
+            "maximum": 1.0971294271673036
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.2560381927790517,
+            "median": 0.6934297833405839,
+            "maximum": 1.5358098210106035
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 16.045469700009562,
+          "median": 19.999718750012107,
+          "maximum": 34.033731000032276
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 56.08757880004123,
+          "median": 65.7103515000199,
+          "maximum": 103.84891479997896
+        },
+        "first_pass_seconds": {
+          "n": 3,
+          "minimum": 23.90390119998483,
+          "median": 24.510035799990874,
+          "maximum": 25.412585699988995
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 3,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 8,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 9,
+            "tasks_passed": 3
+          }
+        ]
+      },
+      "post": {
+        "candidates": 18,
+        "candidate_passes": 12,
+        "tasks": 6,
+        "tasks_passed": 5,
+        "candidate_statuses": {
+          "REJECTED": 5,
+          "PLAN_VALID": 12,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "acceleration": 4,
+          "geometry": 2,
+          "task": 4,
+          "velocity": 1
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 17,
+            "minimum": 3.2912058079146616,
+            "median": 3.809961081850873,
+            "maximum": 6.026112241174178
+          },
+          "terminal_rotation_deg": {
+            "n": 17,
+            "minimum": 0.4874999063692748,
+            "median": 0.6538819223137804,
+            "maximum": 0.7024239505297518
+          },
+          "clearance_m": {
+            "n": 17,
+            "minimum": -0.0011592576904152982,
+            "median": 0.008463293812805295,
+            "maximum": 0.008506261098473918
+          },
+          "torque_ratio": {
+            "n": 17,
+            "minimum": 0.03578529068909221,
+            "median": 0.1756634449479431,
+            "maximum": 0.30042503603716525
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.45795773372927606,
+            "median": 0.5947586643642094,
+            "maximum": 1.2500351463349404
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.7012626729248735,
+            "median": 0.8108486954567964,
+            "maximum": 1.3829396762640198
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 17.327641100040637,
+          "median": 21.083796599996276,
+          "maximum": 35.096192999975756
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 61.10527559998445,
+          "median": 66.43671955002355,
+          "maximum": 107.07250859995838
+        },
+        "first_pass_seconds": {
+          "n": 5,
+          "minimum": 24.53558750002412,
+          "median": 25.26276950002648,
+          "maximum": 64.92700150003657
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 12,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 12,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 12,
+            "tasks_passed": 5
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 18,
+        "candidate_passes": 13,
+        "tasks": 6,
+        "tasks_passed": 5,
+        "candidate_statuses": {
+          "REJECTED": 4,
+          "PLAN_VALID": 13,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "acceleration": 4,
+          "geometry": 1,
+          "task": 2,
+          "velocity": 2
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 17,
+            "minimum": 3.269035562382506,
+            "median": 3.7646167390788676,
+            "maximum": 14.752741402193159
+          },
+          "terminal_rotation_deg": {
+            "n": 17,
+            "minimum": 0.5237260097018085,
+            "median": 0.6526153817889395,
+            "maximum": 0.8510066722027567
+          },
+          "clearance_m": {
+            "n": 17,
+            "minimum": -2.5452847795801037e-05,
+            "median": 0.008465101365391494,
+            "maximum": 0.008512435745051122
+          },
+          "torque_ratio": {
+            "n": 17,
+            "minimum": 0.06015484853607885,
+            "median": 0.18515290068112414,
+            "maximum": 0.3228477292375214
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.36221695287303346,
+            "median": 0.5524055223130822,
+            "maximum": 1.2291291344606776
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.5409106496237097,
+            "median": 0.8387231205990844,
+            "maximum": 1.5493303402011442
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 19.101776199997403,
+          "median": 29.425246650003828,
+          "maximum": 39.2560158999986
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 75.36312709999038,
+          "median": 91.43514354998479,
+          "maximum": 112.04434140003286
+        },
+        "first_pass_seconds": {
+          "n": 5,
+          "minimum": 25.92129499994917,
+          "median": 35.03770579997217,
+          "maximum": 65.21403939998709
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 2,
+            "tasks_passed": 2
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 6,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          }
+        ]
+      }
+    },
+    "short_tight": {
+      "bare": {
+        "candidates": 18,
+        "candidate_passes": 0,
+        "tasks": 6,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 18
+        },
+        "failed_gates": {
+          "geometry": 7,
+          "task": 18,
+          "acceleration": 5
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 22.21890006257635,
+            "median": 59.12501465053615,
+            "maximum": 126.99961310783051
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.9639615716716291,
+            "median": 2.871784384079218,
+            "maximum": 4.429820417795868
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.051500734709296093,
+            "median": 0.007034128798354402,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.021164169287089824,
+            "median": 0.1261814156231496,
+            "maximum": 0.26607623844594835
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.45429991669753755,
+            "median": 0.6285218191101811,
+            "maximum": 0.7791863529542357
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.5550718982195465,
+            "median": 0.8698388382785711,
+            "maximum": 1.0472264583705102
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 1.4944787999847904,
+          "median": 2.006831600010628,
+          "maximum": 2.750772200000938
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 12.14071419998072,
+          "median": 12.875854249985423,
+          "maximum": 13.659298299986403
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 18,
+        "candidate_passes": 9,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 9,
+          "REJECTED": 9
+        },
+        "failed_gates": {
+          "velocity": 4,
+          "acceleration": 7,
+          "geometry": 1,
+          "task": 7
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 2.3205656994047126,
+            "median": 4.016285381965462,
+            "maximum": 5.96669518983459
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.5482999336954903,
+            "median": 0.6360914989070783,
+            "maximum": 0.9519213454822678
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.004405151363728141,
+            "median": 0.003191474956756337,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.02922802038451411,
+            "median": 0.19847177451083803,
+            "maximum": 0.4139360634600683
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.1345586908837549,
+            "median": 0.6348695671934512,
+            "maximum": 1.0339415956586162
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.1973652067811957,
+            "median": 0.910008051251481,
+            "maximum": 1.7036210436569834
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 17.292240200040396,
+          "median": 27.4456237500126,
+          "maximum": 44.23408299998846
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 60.73604200000409,
+          "median": 88.05388310001581,
+          "maximum": 128.16323780000675
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 25.195750800019596,
+          "median": 30.195008349983254,
+          "maximum": 85.19168829999398
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 2,
+            "tasks_passed": 2
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 4,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          }
+        ]
+      },
+      "post": {
+        "candidates": 18,
+        "candidate_passes": 7,
+        "tasks": 6,
+        "tasks_passed": 4,
+        "candidate_statuses": {
+          "PLAN_VALID": 7,
+          "REJECTED": 11
+        },
+        "failed_gates": {
+          "velocity": 6,
+          "acceleration": 10,
+          "geometry": 4,
+          "task": 5
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 18,
+            "minimum": 2.9829584434602294,
+            "median": 4.212529713248097,
+            "maximum": 14.242872153612067
+          },
+          "terminal_rotation_deg": {
+            "n": 18,
+            "minimum": 0.34976682483619287,
+            "median": 0.6593927348326329,
+            "maximum": 1.2760894867060433
+          },
+          "clearance_m": {
+            "n": 18,
+            "minimum": -0.010838007787915205,
+            "median": 0.004572051618963065,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 18,
+            "minimum": 0.03739224062543208,
+            "median": 0.2261048181503686,
+            "maximum": 0.7585136770747076
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.4643998091192844,
+            "median": 0.8157549183738706,
+            "maximum": 1.4933165487628766
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.5674121304148546,
+            "median": 1.1916913407980427,
+            "maximum": 2.7340368145392944
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 18.092977899999823,
+          "median": 37.74328030002653,
+          "maximum": 49.812999700021464
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 88.56999849999556,
+          "median": 102.82245644996874,
+          "maximum": 134.05577709997306
+        },
+        "first_pass_seconds": {
+          "n": 4,
+          "minimum": 25.91135980002582,
+          "median": 40.930223750008736,
+          "maximum": 70.63563999999315
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 1,
+            "tasks_passed": 1
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 3,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 7,
+            "tasks_passed": 4
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 18,
+        "candidate_passes": 8,
+        "tasks": 6,
+        "tasks_passed": 5,
+        "candidate_statuses": {
+          "PLAN_VALID": 8,
+          "REJECTED": 9,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "acceleration": 9,
+          "geometry": 5,
+          "velocity": 3,
+          "task": 4
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 17,
+            "minimum": 3.359292379102673,
+            "median": 4.618071855916961,
+            "maximum": 7.788437412139021
+          },
+          "terminal_rotation_deg": {
+            "n": 17,
+            "minimum": 0.5395842953881911,
+            "median": 0.6526875732087459,
+            "maximum": 0.8315471766453534
+          },
+          "clearance_m": {
+            "n": 17,
+            "minimum": -0.03478830073576855,
+            "median": 0.008460776058001196,
+            "maximum": 0.008503607066490268
+          },
+          "torque_ratio": {
+            "n": 17,
+            "minimum": 0.08316811791591769,
+            "median": 0.21350240136365684,
+            "maximum": 0.44924271740097294
+          },
+          "velocity_ratio": {
+            "n": 18,
+            "minimum": 0.4184312669998129,
+            "median": 0.7760515724880399,
+            "maximum": 1.4700702961937948
+          },
+          "acceleration_ratio": {
+            "n": 18,
+            "minimum": 0.5969020232238178,
+            "median": 1.085460671081569,
+            "maximum": 2.9068050043814715
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 18,
+          "minimum": 18.59559659997467,
+          "median": 35.802406950009754,
+          "maximum": 58.70937280001817
+        },
+        "task_wall_seconds": {
+          "n": 6,
+          "minimum": 76.63104010000825,
+          "median": 112.75500140001532,
+          "maximum": 141.20098719996167
+        },
+        "first_pass_seconds": {
+          "n": 5,
+          "minimum": 25.58857690001605,
+          "median": 43.13935059995856,
+          "maximum": 74.18320999998832
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 1,
+            "tasks_passed": 1
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 4,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 8,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 8,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 8,
+            "tasks_passed": 5
+          }
+        ]
+      }
+    }
+  },
+  "by_witness": {
+    "nonstraight": {
+      "bare": {
+        "candidates": 36,
+        "candidate_passes": 0,
+        "tasks": 12,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 36
+        },
+        "failed_gates": {
+          "task": 36,
+          "geometry": 11,
+          "acceleration": 3
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 36,
+            "minimum": 30.37052152306484,
+            "median": 79.54947046530839,
+            "maximum": 116.6096732183104
+          },
+          "terminal_rotation_deg": {
+            "n": 36,
+            "minimum": 1.1638794167728836,
+            "median": 3.1808674596412096,
+            "maximum": 4.823073798846381
+          },
+          "clearance_m": {
+            "n": 36,
+            "minimum": -0.07664955596895313,
+            "median": 0.008463489964798952,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 36,
+            "minimum": 0.004084475754011311,
+            "median": 0.034775758436218634,
+            "maximum": 0.2665070818027626
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.18060670916371035,
+            "median": 0.3698869849702733,
+            "maximum": 0.6835051440414887
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.08669122039858035,
+            "median": 0.3852622348316387,
+            "maximum": 1.0317660418689374
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 1.4675267999991775,
+          "median": 1.9894004999950994,
+          "maximum": 3.5594453000230715
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 12.14071419998072,
+          "median": 12.748326449975139,
+          "maximum": 14.562583499995526
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 36,
+        "candidate_passes": 13,
+        "tasks": 12,
+        "tasks_passed": 5,
+        "candidate_statuses": {
+          "REJECTED": 23,
+          "PLAN_VALID": 13
+        },
+        "failed_gates": {
+          "task": 22,
+          "geometry": 7,
+          "acceleration": 3
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 36,
+            "minimum": 3.287354060234484,
+            "median": 5.263213661852176,
+            "maximum": 41.905173056221365
+          },
+          "terminal_rotation_deg": {
+            "n": 36,
+            "minimum": 0.5634297789354872,
+            "median": 0.6719473490013896,
+            "maximum": 2.917664825305404
+          },
+          "clearance_m": {
+            "n": 36,
+            "minimum": -0.025450326545875764,
+            "median": 0.008461489705460123,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 36,
+            "minimum": 0.009717837412438524,
+            "median": 0.08515250674753849,
+            "maximum": 0.24902887162486542
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.12049014287622332,
+            "median": 0.6117908495335131,
+            "maximum": 0.8643938367114751
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.0742538162337592,
+            "median": 0.5188225868911251,
+            "maximum": 1.1984615700627703
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 16.993137800018303,
+          "median": 22.272761150001315,
+          "maximum": 50.10860620002495
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 58.561079300008714,
+          "median": 74.43045945002814,
+          "maximum": 153.2087753000087
+        },
+        "first_pass_seconds": {
+          "n": 5,
+          "minimum": 24.510035799990874,
+          "median": 25.412585699988995,
+          "maximum": 85.19168829999398
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 9,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 13,
+            "tasks_passed": 5
+          }
+        ]
+      },
+      "post": {
+        "candidates": 36,
+        "candidate_passes": 17,
+        "tasks": 12,
+        "tasks_passed": 7,
+        "candidate_statuses": {
+          "REJECTED": 19,
+          "PLAN_VALID": 17
+        },
+        "failed_gates": {
+          "task": 16,
+          "geometry": 10,
+          "velocity": 3,
+          "acceleration": 4
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 36,
+            "minimum": 3.2509945025496236,
+            "median": 4.6088246833960635,
+            "maximum": 42.67887631003353
+          },
+          "terminal_rotation_deg": {
+            "n": 36,
+            "minimum": 0.34976682483619287,
+            "median": 0.6690314347004379,
+            "maximum": 2.967108601257843
+          },
+          "clearance_m": {
+            "n": 36,
+            "minimum": -0.03256058382476481,
+            "median": 0.00807694241455904,
+            "maximum": 0.00851652857643648
+          },
+          "torque_ratio": {
+            "n": 36,
+            "minimum": 0.007992541368676638,
+            "median": 0.12308077745148843,
+            "maximum": 0.7585136770747076
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.19779862071159762,
+            "median": 0.5923832546641103,
+            "maximum": 1.4933165487628766
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.09494333794156522,
+            "median": 0.7600235345861782,
+            "maximum": 2.7340368145392944
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 17.327641100040637,
+          "median": 24.12023890001001,
+          "maximum": 51.869861499988474
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 61.10527559998445,
+          "median": 91.26441740000155,
+          "maximum": 147.258195900009
+        },
+        "first_pass_seconds": {
+          "n": 7,
+          "minimum": 24.75508410000475,
+          "median": 26.091647699999157,
+          "maximum": 70.63563999999315
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 4,
+            "tasks_passed": 4
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 9,
+            "tasks_passed": 6
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 17,
+            "tasks_passed": 7
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 17,
+            "tasks_passed": 7
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 17,
+            "tasks_passed": 7
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 36,
+        "candidate_passes": 17,
+        "tasks": 12,
+        "tasks_passed": 8,
+        "candidate_statuses": {
+          "REJECTED": 18,
+          "PLAN_VALID": 17,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "task": 14,
+          "geometry": 13,
+          "acceleration": 4,
+          "velocity": 1
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 35,
+            "minimum": 2.719716307197509,
+            "median": 4.732362076603777,
+            "maximum": 34.02180583016611
+          },
+          "terminal_rotation_deg": {
+            "n": 35,
+            "minimum": 0.5129282714181613,
+            "median": 0.6787751023096993,
+            "maximum": 2.4779932825765325
+          },
+          "clearance_m": {
+            "n": 35,
+            "minimum": -0.06300294500583672,
+            "median": 0.008464371882113759,
+            "maximum": 0.008512435745051122
+          },
+          "torque_ratio": {
+            "n": 35,
+            "minimum": 0.01966328627386337,
+            "median": 0.09989914977152207,
+            "maximum": 0.3705219562032832
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.224608181055931,
+            "median": 0.5990355479950497,
+            "maximum": 1.4700702961937948
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.1525494565303317,
+            "median": 0.6584579114560367,
+            "maximum": 2.9068050043814715
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 18.254045300011057,
+          "median": 31.889703200024087,
+          "maximum": 52.936404299980495
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 62.80399889999535,
+          "median": 103.73931080001057,
+          "maximum": 156.71740959997987
+        },
+        "first_pass_seconds": {
+          "n": 8,
+          "minimum": 25.740231700008735,
+          "median": 36.38594504998764,
+          "maximum": 74.18320999998832
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 3,
+            "tasks_passed": 3
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 8,
+            "tasks_passed": 6
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 17,
+            "tasks_passed": 8
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 17,
+            "tasks_passed": 8
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 17,
+            "tasks_passed": 8
+          }
+        ]
+      }
+    },
+    "direct": {
+      "bare": {
+        "candidates": 36,
+        "candidate_passes": 0,
+        "tasks": 12,
+        "tasks_passed": 0,
+        "candidate_statuses": {
+          "REJECTED": 36
+        },
+        "failed_gates": {
+          "task": 36,
+          "geometry": 6,
+          "acceleration": 5
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 36,
+            "minimum": 14.336735737253528,
+            "median": 41.7932199948521,
+            "maximum": 126.99961310783051
+          },
+          "terminal_rotation_deg": {
+            "n": 36,
+            "minimum": 0.7690569552609433,
+            "median": 1.6603006343749402,
+            "maximum": 4.429820417795868
+          },
+          "clearance_m": {
+            "n": 36,
+            "minimum": -0.05384728533533906,
+            "median": 0.008463231171725911,
+            "maximum": 0.008541621383541476
+          },
+          "torque_ratio": {
+            "n": 36,
+            "minimum": 0.004838844768679065,
+            "median": 0.04009016272870765,
+            "maximum": 0.26607623844594835
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.18401463317980143,
+            "median": 0.390874508701079,
+            "maximum": 0.7791863529542357
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.08832702392630447,
+            "median": 0.3933021924021283,
+            "maximum": 1.0472264583705102
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 1.4273415000061505,
+          "median": 2.0317556000081822,
+          "maximum": 7.767976299975999
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 12.041244800027926,
+          "median": 13.165409149980405,
+          "maximum": 19.72560310002882
+        },
+        "first_pass_seconds": null,
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          }
+        ]
+      },
+      "quintic": {
+        "candidates": 36,
+        "candidate_passes": 26,
+        "tasks": 12,
+        "tasks_passed": 9,
+        "candidate_statuses": {
+          "PLAN_VALID": 26,
+          "REJECTED": 10
+        },
+        "failed_gates": {
+          "task": 9,
+          "velocity": 7,
+          "acceleration": 7,
+          "geometry": 1
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 36,
+            "minimum": 2.3205656994047126,
+            "median": 3.873337326424213,
+            "maximum": 6.18125049382644
+          },
+          "terminal_rotation_deg": {
+            "n": 36,
+            "minimum": 0.5482999336954903,
+            "median": 0.6337585725434272,
+            "maximum": 0.7210870438985716
+          },
+          "clearance_m": {
+            "n": 36,
+            "minimum": -0.004405151363728141,
+            "median": 0.008463982062824444,
+            "maximum": 0.008497766780677003
+          },
+          "torque_ratio": {
+            "n": 36,
+            "minimum": 0.005936972555734223,
+            "median": 0.047279785805340896,
+            "maximum": 0.4139360634600683
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.05213730241466591,
+            "median": 0.18655316857066978,
+            "maximum": 1.0971294271673036
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.025770048394458286,
+            "median": 0.287187674531377,
+            "maximum": 1.7036210436569834
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 16.045469700009562,
+          "median": 19.17371305002598,
+          "maximum": 43.64741829998093
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 56.08757880004123,
+          "median": 70.1572183999815,
+          "maximum": 123.85099539998919
+        },
+        "first_pass_seconds": {
+          "n": 9,
+          "minimum": 23.90390119998483,
+          "median": 25.270472400006838,
+          "maximum": 34.933215699973516
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 8,
+            "tasks_passed": 8
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 19,
+            "tasks_passed": 9
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 26,
+            "tasks_passed": 9
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 26,
+            "tasks_passed": 9
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 26,
+            "tasks_passed": 9
+          }
+        ]
+      },
+      "post": {
+        "candidates": 36,
+        "candidate_passes": 23,
+        "tasks": 12,
+        "tasks_passed": 10,
+        "candidate_statuses": {
+          "PLAN_VALID": 23,
+          "REJECTED": 12,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "velocity": 6,
+          "acceleration": 11,
+          "geometry": 6,
+          "task": 7
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 35,
+            "minimum": 2.9829584434602294,
+            "median": 4.0074128438551515,
+            "maximum": 13.306512973618219
+          },
+          "terminal_rotation_deg": {
+            "n": 35,
+            "minimum": 0.4874999063692748,
+            "median": 0.6479654029514207,
+            "maximum": 0.8048081518357312
+          },
+          "clearance_m": {
+            "n": 35,
+            "minimum": -0.022843102762326206,
+            "median": 0.008463373717018956,
+            "maximum": 0.008540640198509388
+          },
+          "torque_ratio": {
+            "n": 35,
+            "minimum": 0.006687760629144257,
+            "median": 0.05969639438292534,
+            "maximum": 0.44902489541749635
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.187421646436628,
+            "median": 0.4914803412655555,
+            "maximum": 1.3107417211449266
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.09038241403477176,
+            "median": 0.6901487537901403,
+            "maximum": 2.270141923691539
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 16.633966299996246,
+          "median": 19.494728550023865,
+          "maximum": 55.66892409999855
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 58.70187099999748,
+          "median": 76.4897301000019,
+          "maximum": 136.28138940001372
+        },
+        "first_pass_seconds": {
+          "n": 10,
+          "minimum": 24.470286700001452,
+          "median": 25.826092700008303,
+          "maximum": 64.92700150003657
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 8,
+            "tasks_passed": 8
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 18,
+            "tasks_passed": 9
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 23,
+            "tasks_passed": 10
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 23,
+            "tasks_passed": 10
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 23,
+            "tasks_passed": 10
+          }
+        ]
+      },
+      "guided": {
+        "candidates": 36,
+        "candidate_passes": 25,
+        "tasks": 12,
+        "tasks_passed": 10,
+        "candidate_statuses": {
+          "PLAN_VALID": 25,
+          "REJECTED": 10,
+          "INCOMPLETE_VALIDATION": 1
+        },
+        "failed_gates": {
+          "geometry": 5,
+          "task": 6,
+          "acceleration": 9,
+          "velocity": 4
+        },
+        "all_candidates": {
+          "terminal_position_mm": {
+            "n": 35,
+            "minimum": 3.326501478577048,
+            "median": 3.8232739550824033,
+            "maximum": 34.85265878671352
+          },
+          "terminal_rotation_deg": {
+            "n": 35,
+            "minimum": 0.4970815291871862,
+            "median": 0.6498647417211367,
+            "maximum": 1.4417244793955493
+          },
+          "clearance_m": {
+            "n": 35,
+            "minimum": -0.04351796864843278,
+            "median": 0.008463407221245247,
+            "maximum": 0.008540648417424681
+          },
+          "torque_ratio": {
+            "n": 35,
+            "minimum": 0.008331749703126666,
+            "median": 0.0840831950132184,
+            "maximum": 0.44924271740097294
+          },
+          "velocity_ratio": {
+            "n": 36,
+            "minimum": 0.16861283384847356,
+            "median": 0.46321706639686233,
+            "maximum": 1.2291291344606776
+          },
+          "acceleration_ratio": {
+            "n": 36,
+            "minimum": 0.07587577523181571,
+            "median": 0.5930340400119187,
+            "maximum": 1.9496219244652166
+          }
+        },
+        "candidate_wall_seconds": {
+          "n": 36,
+          "minimum": 17.10633089998737,
+          "median": 22.49449645000277,
+          "maximum": 58.70937280001817
+        },
+        "task_wall_seconds": {
+          "n": 12,
+          "minimum": 61.36568540002918,
+          "median": 80.70135240000673,
+          "maximum": 141.20098719996167
+        },
+        "first_pass_seconds": {
+          "n": 10,
+          "minimum": 25.456310499983374,
+          "median": 25.99140785000054,
+          "maximum": 65.21403939998709
+        },
+        "wall_curve": [
+          {
+            "seconds": 15,
+            "candidate_passes": 0,
+            "tasks_passed": 0
+          },
+          {
+            "seconds": 30,
+            "candidate_passes": 8,
+            "tasks_passed": 8
+          },
+          {
+            "seconds": 60,
+            "candidate_passes": 16,
+            "tasks_passed": 9
+          },
+          {
+            "seconds": 120,
+            "candidate_passes": 24,
+            "tasks_passed": 10
+          },
+          {
+            "seconds": 240,
+            "candidate_passes": 25,
+            "tasks_passed": 10
+          },
+          {
+            "seconds": 450,
+            "candidate_passes": 25,
+            "tasks_passed": 10
+          }
+        ]
+      }
+    }
+  },
+  "bare_coverage": {
+    "candidates": 72,
+    "measured_pose": 72,
+    "pose_within_envelope": 3,
+    "pose_within_envelope_and_nonnegative_clearance": 3,
+    "terminal_position_envelope_mm": 20.0,
+    "terminal_rotation_envelope_deg": 3.5
+  },
+  "bare_coverage_by_stratum": {
+    "standard_roomy": {
+      "candidates": 18,
+      "measured_pose": 18,
+      "pose_within_envelope": 0,
+      "pose_within_envelope_and_nonnegative_clearance": 0,
+      "terminal_position_envelope_mm": 20.0,
+      "terminal_rotation_envelope_deg": 3.5
+    },
+    "standard_tight": {
+      "candidates": 18,
+      "measured_pose": 18,
+      "pose_within_envelope": 3,
+      "pose_within_envelope_and_nonnegative_clearance": 3,
+      "terminal_position_envelope_mm": 20.0,
+      "terminal_rotation_envelope_deg": 3.5
+    },
+    "short_roomy": {
+      "candidates": 18,
+      "measured_pose": 18,
+      "pose_within_envelope": 0,
+      "pose_within_envelope_and_nonnegative_clearance": 0,
+      "terminal_position_envelope_mm": 20.0,
+      "terminal_rotation_envelope_deg": 3.5
+    },
+    "short_tight": {
+      "candidates": 18,
+      "measured_pose": 18,
+      "pose_within_envelope": 0,
+      "pose_within_envelope_and_nonnegative_clearance": 0,
+      "terminal_position_envelope_mm": 20.0,
+      "terminal_rotation_envelope_deg": 3.5
+    }
+  }
+}

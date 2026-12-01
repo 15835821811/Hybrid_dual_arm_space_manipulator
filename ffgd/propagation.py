@@ -1,12 +1,13 @@
 """Physical-time Lie midpoint propagation with world momentum about fixed O.
 
-Reduced manifold prediction only. Native execution is never projected onto it.
-No detach inside the trajectory graph. Target motion/robot external forces must
-be explicitly implemented before accepting such initial conditions.
+Reduced robot motion preserves world momentum. The separate free satellite
+evolves from its own initial state and declared COM forces.
 """
 import mujoco
 import numpy as np
 import torch
+from scipy.spatial.transform import Rotation
+from .forcing import target_indices, target_translation
 from .physics import tensor,quat_matrix,integrate_base
 
 
@@ -41,14 +42,50 @@ def native_subtree_momentum(robot,data,forward=True):
     return np.r_[P,data.subtree_angmom[b]+np.cross(data.subtree_com[b],P)]
 
 
+class TargetMotion:
+    """Uncoupled motion of the model's contact-free, spherical-inertia target."""
+    def __init__(self,robot,data,pulses=()):
+        self.robot=robot
+        self.pulses=tuple(pulses)
+        model=robot.model
+        body,dof=target_indices(robot)
+        joint=model.joint(robot.spec.target_free_joint_name)
+        qpos=int(joint.qposadr[0])
+        self.qpos_ids=np.arange(qpos,qpos+7,dtype=np.int64)
+        self.dof_ids=np.arange(dof,dof+6,dtype=np.int64)
+        self.initial_pose=data.qpos[self.qpos_ids].copy()
+        self.initial_velocity=data.qvel[self.dof_ids].copy()
+        spin=self.initial_velocity[3:]
+        if np.any(spin) and not np.allclose(model.body_inertia[body],model.body_inertia[body,0],rtol=1e-8,atol=1e-12):
+            raise ValueError('TARGET_SPIN_REQUIRES_SPHERICAL_INERTIA')
+        if np.any(data.xfrc_applied) or np.any(data.qfrc_applied):
+            raise ValueError('UNDECLARED_INITIAL_FORCE_WITH_TARGET_MOTION')
+
+    def sample(self,times):
+        times=np.asarray(times,dtype=float)
+        pose=np.broadcast_to(self.initial_pose,times.shape+(7,)).copy()
+        velocity=np.broadcast_to(self.initial_velocity,times.shape+(6,)).copy()
+        pose[...,:3]+=times[...,None]*self.initial_velocity[:3]
+        if self.pulses:
+            displacement,increment=target_translation(self.robot,self.pulses,times)
+            pose[...,:3]+=displacement
+            velocity[...,:3]+=increment
+        if np.any(self.initial_velocity[3:]):
+            initial=Rotation.from_quat(self.initial_pose[[4,5,6,3]])
+            spin=(times[...,None]*self.initial_velocity[3:]).reshape(-1,3)
+            rotation=(initial*Rotation.from_rotvec(spin)).as_quat()
+            pose[...,3:]=rotation[:,[3,0,1,2]].reshape(times.shape+(4,))
+            pose[...,3:]=np.where((times==0)[...,None],self.initial_pose[3:],pose[...,3:])
+        return pose,velocity
+
+
 class Propagator:
-    def __init__(self,tree,initial,manifold_tolerance=1e-10):
+    def __init__(self,tree,initial,manifold_tolerance=1e-10,*,target_force_pulses=()):
         self.tree=tree;self.robot=r=tree.robot
-        d=r.restore(initial);m=r.model
+        d=r.restore(initial)
         if np.any(d.xfrc_applied) or np.any(d.qfrc_applied):raise ValueError('UNSUPPORTED_EXTERNAL_WRENCH')
-        target=m.joint(r.spec.target_free_joint_name).id
-        td=int(m.jnt_dofadr[target])
-        if np.linalg.norm(d.qvel[td:td+6])>1e-12:raise ValueError('TARGET_MOTION_NOT_IMPLEMENTED')
+        self.target_force_pulses=tuple(target_force_pulses)
+        self.target_motion=TargetMotion(r,d,self.target_force_pulses)
         q17=r.Bplus@d.qpos[r.qpos_ids];v17=r.Bplus@d.qvel[r.dof_ids]
         self.manifold_error=max(float(np.max(abs(d.qpos[r.qpos_ids]-r.B@q17))),float(np.max(abs(d.qvel[r.dof_ids]-r.B@v17))))
         if self.manifold_error>manifold_tolerance:raise ValueError('INITIAL_MANIFOLD_OUTSIDE_CALIBRATED_DOMAIN')
@@ -121,7 +158,10 @@ class Propagator:
                 bm=integrate_base(base,v[self.robot.base_dofs],dt/2)
                 _,v_mid=self.velocity(bm,qm[j],vm[j]) if mass_rows is None else self.velocity_from_rows(bm,qm[j],vm[j],mass_rows[intervals+1+j])
                 base=integrate_base(base,v_mid[self.robot.base_dofs],dt)
-        return dict(time=times,q=q,qd=qd,qdd=qdd,qpos=torch.stack(xs),velocity=torch.stack(vs))
+        target_qpos,target_velocity=self.target_motion.sample(times)
+        qpos=torch.stack(xs).index_copy(1,torch.as_tensor(self.target_motion.qpos_ids),tensor(target_qpos))
+        velocity=torch.stack(vs).index_copy(1,torch.as_tensor(self.target_motion.dof_ids),tensor(target_velocity))
+        return dict(time=times,q=q,qd=qd,qdd=qdd,qpos=qpos,velocity=velocity)
 
     def native_rollout(self,codec,z,intervals,grid=None):
         """Independent same-formula reference using native mass/integration."""
@@ -150,7 +190,11 @@ class Propagator:
                 origin=d.qpos.copy();mujoco.mj_integratePos(m,d.qpos,v,dt/2)
                 vm=velocity(qm[i],qdm[i]);d.qpos[:]=origin
                 mujoco.mj_integratePos(m,d.qpos,vm,dt)
-        return np.asarray(xs),np.asarray(vs)
+        qpos,velocity=np.asarray(xs),np.asarray(vs)
+        target_pose,target_velocity=self.target_motion.sample(times)
+        qpos[:,self.target_motion.qpos_ids]=target_pose
+        velocity[:,self.target_motion.dof_ids]=target_velocity
+        return qpos,velocity
 
 
 class FullStatePredictor:

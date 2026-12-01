@@ -56,6 +56,11 @@ class Geometry:
                 if reason:self.excluded.append(dict(geoms=[int(ga),int(gb)],reason=reason))
                 else:self.pairs.append((i,j))
         self.pairs=np.array(self.pairs,dtype=int)
+        continuum=np.zeros(m.nbody,dtype=bool)
+        root=m.body('joint_1').id
+        for body in range(1,m.nbody):
+            continuum[body]=body==root or continuum[m.body_parentid[body]]
+        self.continuum_pairs=continuum[self.bodies[self.pairs]].any(axis=1)
         self.policy_hash=hashlib.sha256(json.dumps(dict(ids=self.ids.tolist(),pairs=self.pairs.tolist(),excluded=self.excluded),sort_keys=True).encode()).hexdigest()
 
     def boxes(self,kin):
@@ -86,17 +91,22 @@ class Geometry:
             values.append(mujoco.mj_geomDistance(m,d,int(self.ids[a]),int(self.ids[b]),distmax,witness))
         return np.asarray(values)
 
-    def native_scan(self,data):
+    def native_scan(self,data,*,include_continuum=False):
         """Exact minimum with conservative sphere pruning; no contact-list shortcut."""
         m=self.robot.model;mujoco.mj_kinematics(m,data)
         a,b=self.ids[self.pairs].T
         lower=np.linalg.norm(data.geom_xpos[b]-data.geom_xpos[a],axis=1)-m.geom_rbound[a]-m.geom_rbound[b]
-        best=10.;pair=None;queries=0
+        best=10.;pair=None;queries=0;continuum_best=10.
         for index in np.argsort(lower):
-            if lower[index]>best:break
+            if lower[index]>max(best,continuum_best if include_continuum else best):break
+            continuum=include_continuum and self.continuum_pairs[index]
+            if lower[index]>best and (not continuum or lower[index]>continuum_best):continue
             value=mujoco.mj_geomDistance(m,data,int(a[index]),int(b[index]),10.,None);queries+=1
             if value<best:best=float(value);pair=[int(a[index]),int(b[index])]
-        return dict(minimum=best,pair=pair,queries=queries,capped=best>=10.)
+            if continuum and value<continuum_best:continuum_best=float(value)
+        result=dict(minimum=best,pair=pair,queries=queries,capped=best>=10.)
+        if include_continuum:result['continuum_minimum']=continuum_best
+        return result
 
     def catalog(self):
         return dict(policy_hash=self.policy_hash,collision_geoms=self.ids.tolist(),pairs=self.ids[self.pairs].tolist(),

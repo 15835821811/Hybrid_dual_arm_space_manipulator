@@ -10,15 +10,22 @@ from .orchestration import check_budget
 from .trajectory import basis
 
 
-def acceleration_metric(codec,scale,limits,grid,weight):
+def acceleration_metric(codec,scale,limits,grid,weight,*,coordinate_space='normalized'):
     if not np.isfinite(weight) or weight<0:raise ValueError('invalid metric weight')
     times=np.asarray(grid);dt=np.diff(times)
     quadrature=np.r_[dt[0]/2,(dt[:-1]+dt[1:])/2,dt[-1]/2]/codec.duration
-    controls=codec.N.reshape(codec.n,codec.dof,codec.free_dim)*np.asarray(scale)[None,None,:]
+    scale=np.asarray(scale)
+    controls=codec.N.reshape(codec.n,codec.dof,codec.free_dim)*scale[None,None,:]
     operator=np.einsum('tn,njf->tjf',basis(codec.n,times,codec.duration,2),controls)/np.asarray(limits)[None,:,None]
     operator=operator*np.sqrt(quadrature[:,None,None]/codec.dof)
     A=operator.reshape(-1,codec.free_dim)
-    return torch.tensor(np.eye(codec.free_dim)+weight*(A.T@A),dtype=torch.float64)
+    if coordinate_space=='control':
+        regularizer=np.diag(scale**2/np.mean(scale**2))
+    elif coordinate_space=='normalized':
+        regularizer=np.eye(codec.free_dim)
+    else:
+        raise ValueError('invalid guidance metric space')
+    return torch.tensor(regularizer+weight*(A.T@A),dtype=torch.float64)
 
 
 def residual_jacobian(residual,variable,observer=None,batch_size=1):
@@ -103,14 +110,14 @@ def instantaneous_task_metric(robot, codec, scale, task, grid, qpos, task_weight
     if states.shape != (len(times), robot.model.nq):raise ValueError('METRIC_STATE_GRID_MISMATCH')
     if len(times)<2 or np.any(np.diff(times)<=0):raise ValueError('METRIC_GRID_MUST_INCREASE')
     if not np.isfinite(task_weight) or task_weight<0:raise ValueError('INVALID_TASK_METRIC_WEIGHT')
-    if task_objective not in ('center_squared','tolerance_squared_hinge'):raise ValueError('INVALID_METRIC_OBJECTIVE')
+    if task_objective not in ('center_squared','tolerance_squared_hinge','tolerance_violation_norm'):raise ValueError('INVALID_METRIC_OBJECTIVE')
     operators = np.einsum('tn,njf->tjf', basis(codec.n, times, codec.duration),
                           codec.N.reshape(codec.n, codec.dof, codec.free_dim) * np.asarray(scale)[None, None, :])
     d = mujoco.MjData(robot.model); local = []; positions = []; rotations = []; collision_matrices=[]; collision_values=[]; collision_rows=0
     if geometry is not None:
         from .convex_guide import ConvexSupportGuide
         if geometry.robot is not robot or not 0<buffer<.02:raise ValueError('INVALID_COLLISION_METRIC_CONTRACT')
-        if collision_aggregation not in ('pair_mean','pair_mean_plus_max','pair_mean_plus_max_time_peak'):raise ValueError('INVALID_COLLISION_METRIC_AGGREGATION')
+        if collision_aggregation not in ('pair_mean','pair_mean_plus_max','pair_mean_plus_max_time_peak','violation_norm'):raise ValueError('INVALID_COLLISION_METRIC_AGGREGATION')
         if not np.isfinite(collision_weight) or collision_weight<0:raise ValueError('INVALID_COLLISION_METRIC_WEIGHT')
         guide=ConvexSupportGuide(geometry)
     for state_index,x in enumerate(states):
@@ -122,9 +129,13 @@ def instantaneous_task_metric(robot, codec, scale, task, grid, qpos, task_weight
             ids,Jgap,penalties=instantaneous_collision_rows(robot,d,geometry,guide,G,buffer)
             A=(Jgap@operators[state_index])/buffer
             weights=np.full(len(ids),1./len(penalties))
-            if collision_aggregation!='pair_mean':weights+=(ids==int(np.argmax(penalties)))
+            peak=np.linalg.norm(penalties,ord=4) if collision_aggregation=='violation_norm' else penalties.max()
+            if collision_aggregation=='violation_norm' and peak>0:
+                weights+=(penalties[ids]/peak)**3
+            elif collision_aggregation in ('pair_mean_plus_max','pair_mean_plus_max_time_peak'):
+                weights+=(ids==int(np.argmax(penalties)))
             collision_matrices.append(A.T@(weights[:,None]*A))
-            collision_values.append(float(penalties.mean()+(penalties.max() if collision_aggregation!='pair_mean' else 0.)))
+            collision_values.append(float(penalties.mean()+(peak if collision_aggregation!='pair_mean' else 0.)))
             collision_rows+=len(ids)
     local = np.asarray(local); positions = np.asarray(positions); rotations = np.asarray(rotations)
     H = np.zeros((codec.free_dim, codec.free_dim)); rows = 0; peaks = []
@@ -156,12 +167,17 @@ def instantaneous_task_metric(robot, codec, scale, task, grid, qpos, task_weight
             values = []
             if interval.position_enabled:values.append(np.linalg.norm(point-P)/interval.position_tolerance)
             if interval.rotation_enabled:values.append(Rotation.from_matrix(R.T@rotations[i,body]).magnitude()/interval.rotation_tolerance)
-            errors.append(sum(max(v-task_fraction,0.)**2 if task_objective=='tolerance_squared_hinge' else v*v for v in values))
+            errors.append(sum(max(v-task_fraction,0.)**2 if task_objective!='center_squared' else v*v for v in values))
         worst = int(ids[int(np.argmax(errors))]); add(worst, interval, 1.); peaks.append(float(times[worst]))
     if geometry is not None:
         dt=np.diff(times);quadrature=np.r_[dt[0]/2,(dt[:-1]+dt[1:])/2,dt[-1]/2]/codec.duration
         H+=collision_weight*np.einsum('t,tij->ij',quadrature,np.asarray(collision_matrices))
         if collision_aggregation=='pair_mean_plus_max_time_peak':H+=collision_weight*collision_matrices[int(np.argmax(collision_values))]
+        if collision_aggregation=='violation_norm':
+            peak=np.linalg.norm(collision_values,ord=4)
+            if peak>0:
+                weights=(np.asarray(collision_values)/peak)**3
+                H+=collision_weight*np.einsum('t,tij->ij',weights,np.asarray(collision_matrices))
     return torch.tensor((H+H.T)/2, dtype=torch.float64), dict(kind='INSTANTANEOUS_MOMENTUM_METRIC_APPROXIMATION',
         full_free_dimension=codec.free_dim, residual_rows=rows, interval_peak_times=peaks,
         native_pose_states=len(states),collision_rows=collision_rows,collision_metric=geometry is not None,

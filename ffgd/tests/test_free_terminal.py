@@ -26,8 +26,9 @@ def test_all_terminal_derivatives_are_free_and_initial_memory_is_fixed():
 
 def test_tracking_cannot_silently_force_terminal_stop():
     interval=PoseInterval(0,1,0,[0,0,0],np.eye(3),frame='target')
-    with pytest.raises(ValueError,match='FREE_TERMINAL'):TaskSpec(1,(),(interval,))
+    with pytest.raises(ValueError,match='EXPLICIT_TERMINAL_POLICY'):TaskSpec(1,(),(interval,))
     assert TaskSpec(1,(),(interval,),terminal_policy='free').terminal_policy=='free'
+    assert TaskSpec(1,(),(interval,),terminal_policy='zero_derivatives').terminal_policy=='zero_derivatives'
 
 
 def test_reencoding_keeps_every_physical_array_split_and_denominator(tmp_path):

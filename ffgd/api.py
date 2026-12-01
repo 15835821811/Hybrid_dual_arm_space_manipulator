@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from .contracts import Candidate
-from .trajectory import Boundary,BoundaryCodec,basis
+from .trajectory import BOUNDARY_ORIGINS,Boundary,BoundaryCodec,basis
 from .physics import DifferentiableTree
 from .propagation import Propagator
 from .geometry import Geometry
@@ -36,6 +36,8 @@ class PlanningBudget:
     boundary_origin: str = 'pivot_zero'
     prediction_dt: float = .002
     mass_refresh_steps: int = 1
+    max_guide_step_s: float | None = None
+    max_collision_step_s: float | None = None
 
     def __post_init__(self):
         object.__setattr__(self,'seeds',tuple(self.seeds))
@@ -43,14 +45,18 @@ class PlanningBudget:
         if self.control_points<6 or self.intervals<1 or self.max_wall_seconds<=0:raise ValueError('invalid planning budget')
         if type(self.cpu_threads) is not int or not 1<=self.cpu_threads<=min(8,max(1,(os.cpu_count() or 1)-1)):
             raise ValueError('invalid bounded CPU thread budget')
-        if self.boundary_origin not in ('pivot_zero','initial_position'):raise ValueError('unknown boundary coordinate origin')
+        if self.boundary_origin not in BOUNDARY_ORIGINS:raise ValueError('unknown boundary coordinate origin')
         if self.prediction_dt not in (.0005,.001,.002,.004,.01):raise ValueError('unsupported declared prediction timestep')
         if type(self.mass_refresh_steps) is not int or not 1<=self.mass_refresh_steps<=20:raise ValueError('invalid inertia refresh budget')
         if self.mass_refresh_steps>1 and self.prediction_dt>.002:raise ValueError('inertia refresh requires stable control microstep')
         if 0<self.sampling.guide_steps<3:raise ValueError('main guidance must include at least two nonfinal steps')
+        if self.max_guide_step_s is not None and (not np.isfinite(self.max_guide_step_s) or self.max_guide_step_s<=0):
+            raise ValueError('invalid maximum guide step')
+        if self.max_collision_step_s is not None and (not np.isfinite(self.max_collision_step_s) or self.max_collision_step_s<=0):
+            raise ValueError('invalid maximum collision step')
 
 
-def boundary_codec(robot,snapshot,duration,n=24,origin='pivot_zero',reference_start=None,terminal_policy='zero_derivatives'):
+def boundary_codec(robot,snapshot,duration,n=24,origin='pivot_zero',reference_start=None,terminal_policy='zero_derivatives',*,parameter_basis='control',nominal_joint_goal=None):
     d=robot.restore(snapshot);q=robot.Bplus@d.qpos[robot.qpos_ids];v=robot.Bplus@d.qvel[robot.dof_ids]
     # Actual initial state and controller reference memory are distinct.
     # Terminal derivatives are free for tracking; no terminal joint answer.
@@ -59,23 +65,33 @@ def boundary_codec(robot,snapshot,duration,n=24,origin='pivot_zero',reference_st
     bc=[Boundary(0,k,tuple(range(17)),tuple(reference[k])) for k in (0,1,2)]
     if terminal_policy=='zero_derivatives':bc += [Boundary(duration,k,tuple(range(17)),(0.,)*17) for k in (1,2)]
     elif terminal_policy!='free':raise ValueError('INVALID_TERMINAL_POLICY')
-    codec=BoundaryCodec(n,17,duration,bc,origin=origin)
+    if nominal_joint_goal is not None and (np.any(nominal_joint_goal<robot.lower) or np.any(nominal_joint_goal>robot.upper)):
+        raise ValueError('NOMINAL_JOINT_GOAL_OUTSIDE_LIMITS')
+    codec=BoundaryCodec(n,17,duration,bc,origin=origin,parameter_basis=parameter_basis,nominal_joint_goal=nominal_joint_goal)
     codec.reference_start=reference.copy();codec.reference_from_control_memory=reference_start is not None
     codec.terminal_policy=terminal_policy
     return codec
 
 
-def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False):
+def task_codec(robot, snapshot, task, n, *, origin='pivot_zero', parameter_basis='control'):
+    return boundary_codec(robot, snapshot, task.duration, n, origin, task.reference_start, task.terminal_policy,
+                          parameter_basis=parameter_basis,
+                          nominal_joint_goal=task.nominal_joint_goal if origin=='joint_endpoints' else None)
+
+
+def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False,*,detailed_diagnostics=False,started_at=None):
     """All candidates remain in the denominator, including numerical failures."""
-    total_start=time.perf_counter();torch.set_num_threads(budget.cpu_threads);output=Path(output);output.mkdir(parents=True,exist_ok=True)
+    total_start=time.perf_counter() if started_at is None else started_at
+    torch.set_num_threads(budget.cpu_threads);output=Path(output);output.mkdir(parents=True,exist_ok=True)
     model,checkpoint,checkpoint_identity=load_model(checkpoint_path,device)
     if checkpoint['dataset_manifest'].get('boundary_origin','pivot_zero')!=budget.boundary_origin:raise ValueError('BOUNDARY_ORIGIN_MISMATCH')
     if checkpoint.get('update',0)<1 or checkpoint.get('training_config',{}).get('scope')=='SOFTWARE_TEST':raise ValueError('MAIN_PLANNER_REQUIRES_TRAINED_PRIOR')
     if checkpoint['dataset_manifest']['source_kind']!='FF_MODEL_PRIOR':raise ValueError('MAIN_PLANNER_DATA_CLASS_MISMATCH')
     if checkpoint['robot_physical_hash']!=robot.physical_hash:raise ValueError('PLANNING_ROBOT_CONTRACT_MISMATCH')
-    if (task.intervals or task.reference_start is not None or task.target_force_pulses) and physics_backend!='full_state':raise ValueError('TEMPORAL_OR_REFERENCE_MEMORY_REQUIRES_FULL_STATE_BACKEND')
     if checkpoint['dataset_manifest'].get('terminal_policy','zero_derivatives')!=task.terminal_policy:raise ValueError('CHECKPOINT_TERMINAL_TEMPLATE_MISMATCH')
-    codec=boundary_codec(robot,initial,task.duration,budget.control_points,origin=budget.boundary_origin,reference_start=task.reference_start,terminal_policy=task.terminal_policy)
+    parameter_basis=checkpoint['dataset_manifest'].get('parameter_basis','control')
+    condition_schema=checkpoint['dataset_manifest'].get('condition_schema',CONDITION_SCHEMA)
+    codec=task_codec(robot,initial,task,budget.control_points,origin=budget.boundary_origin,parameter_basis=parameter_basis)
     from .model_io import bind_free_coordinates
     checkpoint=bind_free_coordinates(checkpoint,task.duration)
     if len(checkpoint['mean'])!=codec.free_dim:raise ValueError('CHECKPOINT_BOUNDARY_TEMPLATE_MISMATCH')
@@ -93,7 +109,11 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     if physics_backend=='full_state':
         from .propagation import FullStatePropagation
         prop=FullStatePropagation(tree,initial,physics_dt=budget.prediction_dt,target_force_pulses=task.target_force_pulses,mass_refresh_steps=budget.mass_refresh_steps)
-    else:prop=Propagator(tree,initial)
+    else:
+        prop=Propagator(tree,initial,target_force_pulses=task.target_force_pulses)
+        if task.reference_start is not None and not np.allclose(
+                task.reference_start[:2],np.stack((prop.initial_q,prop.initial_v)),rtol=0,atol=1e-10):
+            raise ValueError('REFERENCE_AND_ACTUAL_STATE_REQUIRE_FULL_STATE_BACKEND')
     if physics_backend!='full_state' and budget.prediction_dt!=.002:raise ValueError('PREDICTION_TIMESTEP_REQUIRES_FULL_STATE')
     if physics_backend!='full_state' and budget.mass_refresh_steps!=1:raise ValueError('INERTIA_REFRESH_REQUIRES_FULL_STATE')
     compilation=None
@@ -106,31 +126,41 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
         compile_seconds=compilation['seconds']
     geometry=Geometry(robot)
     if budget.sampling.task_metric and physics_backend not in ('eager','eager_mass_rows','batched_bodyframe','batched_full_path'):raise ValueError('TASK_JACOBIAN_REQUIRES_CALIBRATED_BACKEND')
-    energy=MultiSpaceEnergy(prop,codec,geometry,task,intervals=budget.intervals,collect_task_residual=budget.sampling.task_metric,collision_aggregation=collision_aggregation,joint_peak_penalty=joint_peak_penalty,task_objective=task_objective,planning_margins=planning_margins)
-    if budget.sampling.local_metric!='none' and physics_backend!='full_state':raise ValueError('LOCAL_METRIC_REQUIRES_CALIBRATED_FULL_STATE_BACKEND')
+    guide_intervals=budget.intervals
+    if budget.max_guide_step_s is not None:
+        while task.duration/guide_intervals>budget.max_guide_step_s:
+            guide_intervals*=2
+    energy=MultiSpaceEnergy(prop,codec,geometry,task,intervals=guide_intervals,collect_task_residual=budget.sampling.task_metric,collision_aggregation=collision_aggregation,joint_peak_penalty=joint_peak_penalty,task_objective=task_objective,planning_margins=planning_margins,max_collision_step_s=budget.max_collision_step_s)
     energy.capture_metric_state=budget.sampling.local_metric!='none'
     if guide_weights is not None:
         if set(guide_weights)!=set(energy.weights) or any(not np.isfinite(v) or v<=0 for v in guide_weights.values()):raise ValueError('provide positive weights for all five physical energy terms')
         energy.weights.update(guide_weights)
     if any(name not in energy.weights for name in disabled_guide_terms):raise ValueError('unknown ablation term')
     for name in disabled_guide_terms:energy.weights[name]=0.
-    tokens=encode_condition(robot,initial,task,prop.H.numpy())
+    tokens=encode_condition(robot,initial,task,prop.H.numpy(),schema=condition_schema)
     condition=normalize_condition(tokens[None],np.zeros((1,len(tokens)),bool),checkpoint,device)
     from .guidance_metric import acceleration_metric
-    metric=acceleration_metric(codec,checkpoint['scale'],robot.spec.planner_acceleration_limits,energy.grid,budget.sampling.acceleration_metric_weight)
+    metric=acceleration_metric(codec,checkpoint['scale'],robot.spec.planner_acceleration_limits,energy.grid,
+                               budget.sampling.acceleration_metric_weight,
+                               coordinate_space='control' if budget.sampling.trust_region=='control' else 'normalized')
     start=total_start;records=[];valid=[]
     manifest=dict(budget=asdict(budget),checkpoint=checkpoint_identity,robot_model_hash=robot.model_hash,
                   free_coordinate_schema=checkpoint['dataset_manifest'].get('free_coordinate_schema','physical_position_v1'),
+                  duration_scaling=checkpoint.get('duration_scaling'),free_coordinate_factor=checkpoint.get('_free_coordinate_factor',1.),
+                  parameter_basis=parameter_basis,
                   candidate_scope='FIXED_SEED_DIAGNOSTIC' if len(budget.seeds)<5 else 'MULTI_NOISE_TASK_EVALUATION',
                   minimum_five_candidate_protocol_met=len(budget.seeds)>=5,
                   robot_physical_hash=robot.physical_hash,scene_hash=robot.scene.identity,geometry_policy_hash=geometry.policy_hash,
                   disabled_guide_terms=list(disabled_guide_terms),independent_validation_terms_disabled=[],cold_start=True,
+                  detailed_diagnostics=detailed_diagnostics,
                   guide_weights=energy.weights,
                   collision_aggregation=collision_aggregation,
                   joint_peak_penalty=joint_peak_penalty,
                   task_objective=task_objective,planning_margins=dict(energy.planning_margins),
-                  network_condition_schema=CONDITION_SCHEMA,external_scene_in_physics_and_validation=True,
+                  network_condition_schema=condition_schema,external_scene_in_physics_and_validation=True,
                   physics_backend=physics_backend,compiled_full_step=bool(compiled_full_step),compilation=compilation,compile_seconds=compile_seconds,setup_wall_seconds=time.perf_counter()-total_start,
+                  guide_grid_points=len(energy.grid),guide_uniform_intervals=guide_intervals,
+                  guide_collision_grid_points=len(energy.collision_grid),
                   guidance_metric_condition=float(torch.linalg.cond(metric)),
                   method=('GUIDED_DIFFUSION_ABLATION' if disabled_guide_terms else 'GUIDED_DIFFUSION') if budget.sampling.guide_steps else 'LEARNED_PRIOR_WITHOUT_GUIDANCE')
     manifest['profile']=profile
@@ -149,13 +179,15 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
             energy_calls=0
             query_counters=dict(completed_energy_evaluations=0,mass_evaluations=0,support_pair_evaluations=0,broadphase_pair_evaluations=0,
                                 full_energy_gradients=0,task_jacobian_rows=0,autograd_engine_calls=0,
-                                local_metric_native_states=0,local_metric_collision_gradient_calls=0)
+                                local_metric_refreshes=0,local_metric_native_states=0,local_metric_collision_gradient_calls=0)
             def observe(kind,value):
                 if kind=='initial':
-                    np.save(folder/'initial_noise.npy',value)
                     record['initial_noise_hash']=hashlib.sha256(value.tobytes()).hexdigest()
+                    if detailed_diagnostics:
+                        np.save(folder/'initial_noise.npy',value)
                 elif kind=='before_step':
-                    np.savez_compressed(folder/'current_step.npz',input=value['input'],index=value['index'],noise_level=value['noise_level'])
+                    if detailed_diagnostics:
+                        np.savez_compressed(folder/'current_step.npz',input=value['input'],index=value['index'],noise_level=value['noise_level'])
                 else:
                     updates=value['updates'];query_counters['full_energy_gradients']+=len(updates);query_counters['autograd_engine_calls']+=len(updates)
                     if updates and updates[0].get('task_metric'):
@@ -163,11 +195,13 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                         query_counters['autograd_engine_calls']+=int(np.ceil(rows/budget.sampling.jacobian_batch_size))
                     if updates and updates[0].get('local_metric'):
                         local=updates[0]['local_metric']
+                        query_counters['local_metric_refreshes']+=1
                         query_counters['local_metric_native_states']+=local['native_pose_states']
                         query_counters['local_metric_collision_gradient_calls']+=local['collision_rows']
-                    arrays={k:v for k,v in value.items() if isinstance(v,np.ndarray)}
-                    np.savez_compressed(folder/f'step_{value["index"]:03d}.npz',**arrays)
-                    atomic_json(folder/f'step_{value["index"]:03d}.json',{k:v for k,v in value.items() if k not in arrays})
+                    if detailed_diagnostics:
+                        arrays={k:v for k,v in value.items() if isinstance(v,np.ndarray)}
+                        np.savez_compressed(folder/f'step_{value["index"]:03d}.npz',**arrays)
+                        atomic_json(folder/f'step_{value["index"]:03d}.json',{k:v for k,v in value.items() if k not in arrays})
             def checked_energy(z):
                 nonlocal energy_calls
                 energy_calls+=1
@@ -180,44 +214,65 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                 return terms
             def local_metric():
                 from .guidance_metric import instantaneous_task_metric
-                return instantaneous_task_metric(robot,codec,checkpoint['scale'],task,energy.grid,energy.last_metric_qpos,
+                return instantaneous_task_metric(robot,codec,checkpoint['scale'],task,energy.collision_grid,energy.last_metric_qpos,
                     task_weight=energy.weights['task'],task_fraction=energy.planning_margins['task_tolerance_fraction'],task_objective=energy.task_objective,
                     geometry=geometry,collision_weight=energy.weights['collision'],buffer=energy.buffer,collision_aggregation=energy.collision_aggregation)
+            checked_energy.weights=energy.weights
             actual_inputs=[]
             hook=model.register_forward_pre_hook(lambda model,args:actual_inputs.append(args[0].detach().cpu().numpy().copy()))
             try:
                 result=sample(model,condition,codec.free_dim,seed,budget.sampling,checked_energy,checkpoint['mean'],checkpoint['scale'],observer=observe,
-                              control_jacobian=torch.tensor(codec.N*checkpoint['scale'][None,:],dtype=torch.float64),audit_inactive_energy=True,metric=metric,
+                              control_jacobian=torch.tensor(codec.N*checkpoint['scale'][None,:],dtype=torch.float64),audit_inactive_energy=detailed_diagnostics,metric=metric,
                               metric_callback=local_metric if budget.sampling.local_metric!='none' else None)
             finally:
                 hook.remove();record['observed_network_calls']=len(actual_inputs)
                 record['physical_energy_evaluations']=energy_calls
                 record['query_counters']=query_counters
-                if actual_inputs:np.save(folder/'observed_network_inputs.npy',np.stack(actual_inputs))
+                if detailed_diagnostics and actual_inputs:
+                    np.save(folder/'observed_network_inputs.npy',np.stack(actual_inputs))
             if len(actual_inputs)!=budget.sampling.steps:raise RuntimeError('ACTUAL_NETWORK_CALL_COUNT_MISMATCH')
             for i in range(1,len(actual_inputs)):
                 if not np.array_equal(actual_inputs[i][0],result['trace'][i-1]['output']):raise RuntimeError('NETWORK_DID_NOT_CONSUME_GUIDED_CHAIN')
+            trace=result['trace']
+            accepted_updates=[update for row in trace for update in row['updates'] if update['accepted']]
+            record.update(network_consumed_each_ddim_output=True,guided_updates_accepted=len(accepted_updates),
+                          nonfinal_guided_steps_consumed=sum(
+                              any(update['accepted'] for update in row['updates'])
+                              and not np.array_equal(row['clean'].astype(np.float32),row['guided'].astype(np.float32))
+                              and row['clean_to_next_state_gain']!=0
+                              for row in trace[:-1]))
+            if accepted_updates:
+                record['first_accepted_guide_terms']=accepted_updates[0]['terms_after']
+                record['last_accepted_guide_terms']=accepted_updates[-1]['terms_after']
+                record['last_accepted_term_gradient_balance']=accepted_updates[-1]['term_gradient_balance']
+                record['accepted_control_space_updates']=sum(update['trust_region']=='control' for update in accepted_updates)
+                record['accepted_conflict_adjusted_updates']=sum(update['constraint_conflict_adjusted'] for update in accepted_updates)
             candidate=Candidate(codec.decode(result['free']),task.duration,seed)
-            trace=result.pop('trace');trace_arrays={name:np.stack([row[name] for row in trace]) for name in ('input','clean','guided','output')}
-            np.savez_compressed(folder/'denoising.npz',**trace_arrays)
-            atomic_json(folder/'denoising.json',[{k:v for k,v in row.items() if k not in trace_arrays} for row in trace])
+            if detailed_diagnostics:
+                trace_arrays={name:np.stack([row[name] for row in trace]) for name in ('input','clean','guided','output')}
+                np.savez_compressed(folder/'denoising.npz',**trace_arrays)
+                atomic_json(folder/'denoising.json',[{k:v for k,v in row.items() if k not in trace_arrays} for row in trace])
             np.savez_compressed(folder/'candidate.npz',control=candidate.control,free=result['free'],duration=candidate.duration,seed=seed,
                                 initial_state=initial.state,mask=initial.mask,model_hash=initial.model_hash)
             record.update(sampled=True,network_calls=result['network_calls'],initial_noise_hash=result['initial_noise_hash'],
+                          ddim_noise_levels=[row['noise_level'] for row in trace],
                           post_sampling_trajectory_repair_calls=result['post_sampling_trajectory_repair_calls'],identity=candidate.identity)
             report=validate(candidate,initial,task,prop,codec,geometry,profile)
+            record['validation_elapsed_seconds']=time.perf_counter()-start
             atomic_json(folder/'validation.json',report);record.update(validated=True,status=report['status'],validation=report)
             # Validation belongs to total planning time. Preserve its physical
             # verdict, but never select a result obtained after the wall cap.
             if time.perf_counter()-start>budget.max_wall_seconds:raise RuntimeError('PLANNING_WALL_BUDGET_EXHAUSTED_DURING_VALIDATION')
             if report['status']=='PLAN_VALID':
                 score=selection_score(report,task)
-                record['selection_score']=score;valid.append((score,index,candidate))
+                record['selection_score']=score
                 # Save low-rate model prediction only; native execution is separate.
-                grid=np.unique(np.r_[np.linspace(0,task.duration,65),[p.time for p in task.poses]])
+                grid=np.unique(np.r_[np.linspace(0,task.duration,65),[p.time for p in task.poses],
+                                     [time for p in task.intervals for time in (p.start,p.end)]])
                 xs,vs=prop.native_rollout(codec,result['free'],64,grid)
                 np.savez_compressed(folder/'prediction.npz',time=grid,qpos=xs,qvel=vs,q=codec.evaluate(result['free'],grid),
                                     qd=codec.evaluate(result['free'],grid,1),qdd=codec.evaluate(result['free'],grid,2))
+                valid.append((score,index,candidate))
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as error:
             if isinstance(error,ArchitectureViolation):raise
             import traceback

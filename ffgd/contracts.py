@@ -52,11 +52,13 @@ class PoseConstraint:
     rotation_tolerance: float = np.pi/180
     position_enabled: bool = True
     rotation_enabled: bool = True
+    frame: str = 'world'
 
     def __post_init__(self):
         object.__setattr__(self,'position',immutable(self.position))
         object.__setattr__(self,'rotation',immutable(self.rotation))
         if self.position.shape!=(3,) or self.rotation.shape!=(3,3) or self.tip not in (0,1):raise ValueError('invalid pose')
+        if self.frame not in ('world','target'):raise ValueError('invalid pose frame')
         if not np.isfinite([self.position_tolerance,self.rotation_tolerance,self.time]).all() or self.position_tolerance<=0 or self.rotation_tolerance<=0 or self.time<0:raise ValueError('invalid tolerance/time')
         if not np.allclose(self.rotation.T@self.rotation,np.eye(3),atol=1e-10,rtol=0.) or np.linalg.det(self.rotation)<0:raise ValueError('not SO(3)')
 
@@ -75,9 +77,9 @@ class PoseInterval:
     rotation_enabled: bool = True
 
     def __post_init__(self):
-        pose=PoseConstraint(self.start,self.tip,self.position,self.rotation,self.position_tolerance,self.rotation_tolerance,self.position_enabled,self.rotation_enabled)
+        pose=PoseConstraint(self.start,self.tip,self.position,self.rotation,self.position_tolerance,self.rotation_tolerance,self.position_enabled,self.rotation_enabled,self.frame)
         object.__setattr__(self,'position',pose.position);object.__setattr__(self,'rotation',pose.rotation)
-        if not np.isfinite(self.end) or self.end<=self.start or self.frame not in ('world','target'):raise ValueError('invalid pose interval')
+        if not np.isfinite(self.end) or self.end<=self.start:raise ValueError('invalid pose interval')
 
 
 @dataclass(frozen=True)
@@ -101,12 +103,13 @@ class TaskSpec:
     poses: tuple
     intervals: tuple = ()
     reference_start: tuple | None = None
-    terminal_policy: str = 'zero_derivatives'
+    terminal_policy: str | None = None
     target_force_pulses: tuple = ()
+    nominal_joint_goal: tuple | None = None
 
     def __post_init__(self):
         def semantic_key(p):
-            return (p.time,p.tip,tuple(p.position),tuple(p.rotation.ravel()),p.position_enabled,p.rotation_enabled,p.position_tolerance,p.rotation_tolerance)
+            return (p.time,p.tip,p.frame,tuple(p.position),tuple(p.rotation.ravel()),p.position_enabled,p.rotation_enabled,p.position_tolerance,p.rotation_tolerance)
         object.__setattr__(self,'poses',tuple(sorted(self.poses,key=semantic_key)))
         object.__setattr__(self,'intervals',tuple(sorted(self.intervals,key=lambda p:(p.start,p.end,p.tip,p.frame,tuple(p.position),tuple(p.rotation.ravel()),p.position_tolerance,p.rotation_tolerance,p.position_enabled,p.rotation_enabled))))
         object.__setattr__(self,'target_force_pulses',tuple(sorted(self.target_force_pulses,key=lambda p:(p.start,p.end,tuple(p.peak_force)))))
@@ -114,12 +117,19 @@ class TaskSpec:
             ref=immutable(self.reference_start)
             if ref.shape!=(3,17):raise ValueError('reference_start requires q/v/a, each 17 coordinates')
             object.__setattr__(self,'reference_start',ref)
+        if self.nominal_joint_goal is not None:
+            goal=immutable(self.nominal_joint_goal)
+            if goal.shape!=(17,):raise ValueError('nominal_joint_goal requires 17 coordinates')
+            object.__setattr__(self,'nominal_joint_goal',goal)
         if self.duration<=0 or not np.isfinite(self.duration) or not (self.poses or self.intervals):raise ValueError('invalid task')
         if any(p.time>self.duration for p in self.poses):raise ValueError('task beyond duration')
         if any(p.end>self.duration for p in self.intervals):raise ValueError('interval beyond duration')
         if any(p.end>self.duration for p in self.target_force_pulses):raise ValueError('force pulse beyond duration')
+        if self.terminal_policy is None:
+            if any(p.frame=='target' for p in self.intervals):
+                raise ValueError('TARGET_INTERVAL_REQUIRES_EXPLICIT_TERMINAL_POLICY')
+            object.__setattr__(self,'terminal_policy','zero_derivatives')
         if self.terminal_policy not in ('zero_derivatives','free'):raise ValueError('invalid terminal derivative policy')
-        if any(p.frame=='target' for p in self.intervals) and self.terminal_policy!='free':raise ValueError('TARGET_TRACKING_REQUIRES_FREE_TERMINAL_DERIVATIVES')
 
 
 @dataclass(frozen=True)

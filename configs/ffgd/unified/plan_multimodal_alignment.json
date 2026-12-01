@@ -1,0 +1,43 @@
+{
+  "schema": "ffgd_planning_budget_v1",
+  "checkpoint": "artifacts/ffgd/runs/20261130T062355_training_1e66fc/best.pt",
+  "profile": "configs/ffgd/numerical_profile_v1.json",
+  "device": "cpu",
+  "physics_backend": "batched_full_path",
+  "collision_aggregation": "violation_norm",
+  "joint_peak_penalty": true,
+  "task_objective": "tolerance_violation_norm",
+  "planning_margins": {
+    "derivative_limit_fraction": 0.7,
+    "task_tolerance_fraction": 0.7,
+    "configuration_limit_fraction": 0.985
+  },
+  "budget": {
+    "seeds": [82511, 82523],
+    "control_points": 24,
+    "intervals": 32,
+    "max_wall_seconds": 600,
+    "cpu_threads": 4,
+    "boundary_origin": "initial_position",
+    "max_guide_step_s": 0.6,
+    "sampling": {
+      "steps": 36,
+      "guide_steps": 18,
+      "updates_per_step": 2,
+      "line_trials": 2,
+      "step_size": 1.4,
+      "max_update_norm": 3.0,
+      "max_control_change": 0.16,
+      "step_rule": "polyak",
+      "acceleration_metric_weight": 48.0,
+      "local_metric": "instantaneous_multispace",
+      "guidance_transport": "retain_network_noise",
+      "rejection_backoff": true,
+      "line_rule": "quadratic_rejection",
+      "balance_terms": true,
+      "trust_region": "late_control",
+      "low_noise_points": 8,
+      "correct_late_constraint_conflicts": true
+    }
+  }
+}

@@ -17,8 +17,9 @@ def test_validation_timeout_preserves_verdict_but_never_selects(tmp_path,monkeyp
     monkeypatch.setattr(api,'load_model',lambda *args:(model,checkpoint,{'scope':'SOFTWARE_TIMING_FIXTURE'}))
     def sample(*args,**kwargs):
         model(torch.zeros((1,323)))
-        arrays={name:np.zeros(323) for name in ('input','clean','guided','output')}
-        return dict(free=np.zeros(323),trace=[arrays],network_calls=1,initial_noise_hash='software_fixture',post_sampling_trajectory_repair_calls=0)
+        step={name:np.zeros(323) for name in ('input','clean','guided','output')}
+        step.update(updates=[],noise_level=999)
+        return dict(free=np.zeros(323),trace=[step],network_calls=1,initial_noise_hash='software_fixture',post_sampling_trajectory_repair_calls=0)
     monkeypatch.setattr(api,'sample',sample)
     def validation(*args):
         clock[0]=2.

@@ -6,7 +6,6 @@ The native simulation below is a validator prediction, never execution evidence.
 import numpy as np
 import mujoco
 from scipy.interpolate import BSpline
-from scipy.spatial.transform import Rotation
 from .contracts import Snapshot
 from .trajectory import knots
 from .robot import Robot
@@ -109,13 +108,11 @@ def validate_full_state(candidate,snapshot,task,prop,codec,geometry,profile):
     P=float(np.max(np.linalg.norm(full['momentum'][:,:3],axis=1)));L=float(np.max(np.linalg.norm(full['momentum'][:,3:],axis=1)))
     gates['world_momentum']=P<=profile['momentum_linear_kg_m_s'] and L<=profile['momentum_angular_kg_m2_s']
     errors=[];d=r.new_data()
-    from .temporal import interpolate_qpos,inspect_intervals
+    from .temporal import interpolate_qpos,inspect_intervals,pose_errors
     for target in task.poses:
         d.qpos[:],bracket=interpolate_qpos(r,full['time'],full['qpos'],target.time)
         mujoco.mj_kinematics(r.model,d)
-        body=r.tips[target.tip];R=d.xmat[body].reshape(3,3);pos=d.xpos[body].copy()
-        if target.tip==0:pos+=R@np.array([.0475,0,0])
-        pe=float(np.linalg.norm(pos-target.position));re=float(Rotation.from_matrix(target.rotation.T@R).magnitude())
+        pe,re=pose_errors(r,d,target)
         errors.append(dict(time=target.time,tip=target.tip,position_m=pe,rotation_rad=re,interpolation_bracket_s=bracket,passed=(not target.position_enabled or pe<=target.position_tolerance) and (not target.rotation_enabled or re<=target.rotation_tolerance)))
     gates['task']=all(x['passed'] for x in errors)
     interval_errors=inspect_intervals(r,task,full['time'],full['qpos'])

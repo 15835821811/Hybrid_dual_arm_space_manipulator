@@ -1,0 +1,15 @@
+\begin{table}[t]
+\centering
+\caption{Strict planning feasibility on 24 frozen tasks with three paired trials per task. Position and orientation are the median over measured candidates of the worse of the two terminal-tip errors. Time includes all three candidates, initialization, and independent validation.}
+\label{tab:test24}
+\begin{tabular}{lrrrrr}
+\toprule
+Method & Candidates & Tasks & Pos. (mm) & Rot. ($^\circ$) & Time (s) \\
+\midrule
+FFGD & 42/72 & 18/24 & 4.57 & 0.653 & 97.59 \\
+Quintic + physics & 39/72 & 14/24 & 4.76 & 0.652 & 72.66 \\
+Diffusion + post-refinement & 40/72 & 17/24 & 4.10 & 0.656 & 88.66 \\
+Unguided diffusion & 0/72 & 0/24 & 55.95 & 2.340 & 12.93 \\
+\bottomrule
+\end{tabular}
+\end{table}

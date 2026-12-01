@@ -6,6 +6,7 @@ Condition tokens use a declared free-body prediction, never future observations.
 import numpy as np
 import mujoco
 from scipy.spatial.transform import Rotation
+from dataclasses import replace
 from .contracts import PoseConstraint
 
 
@@ -14,9 +15,21 @@ def target_body(robot):
     return int(robot.model.jnt_bodyid[joint.id])
 
 
-def world_goal(interval,positions,rotations,body):
-    if interval.frame=='world':return interval.position,interval.rotation
-    return positions[body]+rotations[body]@interval.position,rotations[body]@interval.rotation
+def world_goal(request,positions,rotations,body,as_array=np.asarray):
+    position,rotation=as_array(request.position),as_array(request.rotation)
+    if request.frame=='world':return position,rotation
+    return positions[body]+rotations[body]@position,rotations[body]@rotation
+
+
+def pose_errors(robot,data,request):
+    """Native tip/target errors at the state's already evaluated kinematics."""
+    rotations=data.xmat.reshape(-1,3,3)
+    goal_pos,goal_rot=world_goal(request,data.xpos,rotations,target_body(robot))
+    tip=robot.tips[request.tip]
+    position=data.xpos[tip].copy()
+    if request.tip==0:position+=rotations[tip]@np.array([.0475,0,0])
+    return (float(np.linalg.norm(position-goal_pos)),
+            float(Rotation.from_matrix(goal_rot.T@rotations[tip]).magnitude()))
 
 
 def interpolate_qpos(robot,times,qpos,t):
@@ -40,27 +53,21 @@ def interpolate_qpos(robot,times,qpos,t):
 
 
 def condition_poses(robot,snapshot,task):
-    """Three sparse interval samples in the trained timed-pose token schema.
-
-    This predictor is valid for the unforced spherical-inertia target currently
-    present in the model. Refuse unsupported angular dynamics explicitly.
-    """
-    if not task.intervals:return task.poses
-    d=robot.restore(snapshot);m=robot.model;body=target_body(robot)
-    joint=m.joint(robot.spec.target_free_joint_name);qa=int(joint.qposadr[0]);va=int(joint.dofadr[0])
-    if np.any(d.qfrc_applied) or np.any(d.xfrc_applied):raise ValueError('INTERVAL_CONDITION_EXTERNAL_FORCE_UNSUPPORTED')
-    if not np.allclose(m.body_inertia[body],m.body_inertia[body,0],rtol=1e-8,atol=1e-12):raise ValueError('INTERVAL_CONDITION_ANISOTROPIC_TARGET_UNSUPPORTED')
-    R0=Rotation.from_quat(d.qpos[qa+3:qa+7][[1,2,3,0]])
+    """World-pose anchors for the v1 network; physical costs keep all intervals."""
     result=list(task.poses)
     for interval in task.intervals:
         for time in (interval.start,(interval.start+interval.end)/2,interval.end):
-            pos,rot=interval.position,interval.rotation
-            if interval.frame=='target':
-                R=(R0*Rotation.from_rotvec(d.qvel[va+3:va+6]*time)).as_matrix()
-                from .forcing import target_displacement
-                displacement=target_displacement(robot,task.target_force_pulses,time)
-                pos=d.qpos[qa:qa+3]+d.qvel[va:va+3]*time+displacement+R@pos;rot=R@rot
-            result.append(PoseConstraint(time,interval.tip,pos,rot,interval.position_tolerance,interval.rotation_tolerance,interval.position_enabled,interval.rotation_enabled))
+            result.append(PoseConstraint(time,interval.tip,interval.position,interval.rotation,interval.position_tolerance,
+                                         interval.rotation_tolerance,interval.position_enabled,interval.rotation_enabled,interval.frame))
+    relative=[i for i,pose in enumerate(result) if pose.frame=='target']
+    if relative:
+        from .propagation import TargetMotion
+        motion=TargetMotion(robot,robot.restore(snapshot),task.target_force_pulses)
+        target,_=motion.sample([result[i].time for i in relative])
+        rotations=Rotation.from_quat(target[:,[4,5,6,3]]).as_matrix()
+        for j,i in enumerate(relative):
+            position,rotation=world_goal(result[i],target[:,:3],rotations,j)
+            result[i]=replace(result[i],frame='world',position=position,rotation=rotation)
     return tuple(sorted(result,key=lambda p:(p.time,p.tip,tuple(p.position),tuple(p.rotation.ravel()))))
 
 
@@ -71,7 +78,7 @@ def inspect_intervals(robot,task,times,qpos):
     bracket reported. No interval is reduced to arrival-only acceptance.
     """
     if not task.intervals:return []
-    times=np.asarray(times);qpos=np.asarray(qpos);r=robot;m=r.model;body=target_body(r);d=mujoco.MjData(m)
+    times=np.asarray(times);qpos=np.asarray(qpos);r=robot;m=r.model;d=mujoco.MjData(m)
     reports=[]
     for interval in task.intervals:
         grid=np.unique(np.r_[interval.start,times[(times>=interval.start)&(times<=interval.end)],interval.end])
@@ -81,10 +88,7 @@ def inspect_intervals(robot,task,times,qpos):
             if not times[0]<=t<=times[-1]:continue
             d.qpos[:],dt=interpolate_qpos(r,times,qpos,t)
             mujoco.mj_kinematics(m,d)
-            rotations=d.xmat.reshape(-1,3,3);P,R=world_goal(interval,d.xpos,rotations,body)
-            tip=r.tips[interval.tip];pos=d.xpos[tip].copy()
-            if interval.tip==0:pos+=rotations[tip]@np.array([.0475,0,0])
-            pe=float(np.linalg.norm(pos-P));re=float(Rotation.from_matrix(R.T@rotations[tip]).magnitude())
+            pe,re=pose_errors(r,d,interval)
             if pe>=maximum_p:maximum_p=pe;worst_p=float(t)
             if re>=maximum_r:maximum_r=re;worst_r=float(t)
             bracket=max(bracket,float(dt))

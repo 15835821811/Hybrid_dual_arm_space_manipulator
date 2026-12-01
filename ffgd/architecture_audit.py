@@ -11,7 +11,7 @@ import torch
 import mujoco
 from .problem_io import load_problem
 from .model_io import load_model
-from .api import boundary_codec
+from .api import task_codec
 from .physics import DifferentiableTree,tensor
 from .propagation import Propagator,FullStatePropagation
 from .geometry import Geometry
@@ -106,7 +106,7 @@ def audit(path,config):
         from .model_io import bind_free_coordinates
         checkpoint=bind_free_coordinates(checkpoint,task.duration)
         with np.load(root/f'candidate_{index:03d}'/'denoising.npz') as d:z=checkpoint['mean']+checkpoint['scale']*d['clean'][step]
-        codec=boundary_codec(r,snapshot,task.duration,manifest['budget']['control_points'],origin=manifest['budget'].get('boundary_origin','pivot_zero'),reference_start=task.reference_start,terminal_policy=task.terminal_policy);tree=DifferentiableTree(r);g=Geometry(r)
+        codec=task_codec(r,snapshot,task,manifest['budget']['control_points'],origin=manifest['budget'].get('boundary_origin','pivot_zero'),parameter_basis=manifest.get('parameter_basis','control'));tree=DifferentiableTree(r);g=Geometry(r)
         from .architecture_contracts import static_contract,semantic_equivalence
         contract=static_contract(r,snapshot,task,codec)
         semantic=semantic_equivalence(path,root,r,snapshot,task,codec,z,checkpoint,model,manifest)

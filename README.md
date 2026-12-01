@@ -1,29 +1,24 @@
-# FFGD 自由漂浮引导扩散重构（实施中）
+# FFGD 自由漂浮混合双臂轨迹规划
 
-本隔离分支 `codex/ffgd-core-rebuild` 的新主入口为 `python -m ffgd.cli plan`。
-主链使用完整自由变量条件扩散、去噪内整路径物理引导、独立只读验收、67 路原生力矩执行与重放。
-实现与实际验收进度以 [主任务书](docs/ffgd/MASTER.md)、[交接](docs/ffgd/HANDOFF.md)
-及本地 `artifacts/ffgd/orchestration/state.json` 为准。当前整体目标未完成；代码接口存在不等于 M4–M8 已通过。
+FFGD 根据初态和任务条件，从随机噪声生成 17 维双臂联合轨迹。去噪末段用自由漂浮动力学、末端世界位姿、整机净空和驱动约束精化候选。独立验收通过后，可用 MuJoCo 原生力矩执行并重放。
+
+- [当前框架与审阅材料](paper/FFGD_WEB_REVIEW.md) · [工程进度](docs/ffgd/MASTER.md)
+- [Test24 实验报告](paper/EXPERIMENT_RESULTS_JOINT_PAIR_TEST24.md) · [冻结协议](paper/EXPERIMENT_TEST24_PROTOCOL.md)
+- [论文草稿与 LaTeX 源码](paper/README_DRAFT.md)
+
+Test24 使用 24 个独立任务、3 个配对种子和四组方法。A（完整 FFGD）、B（五次插值加物理优化）、C（扩散后精化）、D（纯扩散）的严格通过数依次为 42、39、40、0，每组 72 条候选。当前结果尚不足以单独确立学习先验或去噪内精化的通过率优势。
+
+## 复跑 Test24
+
+使用 Python 3.10，从仓库根目录执行以下命令。新检出时运行一次初始化。分支中随附冻结的公开任务、原 EMA 检查点和候选指标汇总。见证轨迹与完整运行记录保存在本地实验归档中。
 
 ```powershell
-.venv/Scripts/python.exe -m ffgd.cli doctor
-.venv/Scripts/python.exe -m ffgd.cli status
-.venv/Scripts/python.exe -m ffgd.cli next
-.venv/Scripts/python.exe -m ffgd.cli resume
-.venv/Scripts/python.exe -m ffgd.cli report
-.venv/Scripts/python.exe -m ffgd.cli test --suite architecture
+python -m pip install -r requirements-ffgd.txt
+python -m ffgd.cli init
+python scripts/ffgd_compare_joint_pairs.py --config configs/ffgd/unified/joint_pair_paper_test24.json --holdout artifacts/ffgd/paper_test24/frozen_v1/holdout_manifest.json --output artifacts/ffgd/paper_test24/rerun
 ```
 
-数据、训练与规划通过 `data --config`、`train --config`、`plan --config --task` 指定版本化配置；
-`resume` 核对主任务书、分支、checkpoint 和真实进程身份，恢复中断记账并返回最早未通过门的下一动作；不会盲目重试失败实验或启动后台代理。
-`report` 生成只读证据索引，保留失败和未执行候选的分母，按源码/权重/预算分组；它不替代最终工程与学习收益验收。
-`execute --run` 只执行已独立验收并预选的候选。训练需使用 `.venv-gpu/Scripts/python.exe`。
-`benchmark --config` 是隔离的 C（多初值非学习样条）/D（无引导扩散后优化）比较入口；
-同样保存候选、硬验收和超预算失败，主方法禁止调用该入口。现有 `comparison_*_smoke.json`
-仅用于集成检查，不能作为匹配预算研究结论；A/B 使用独立的 `plan` 配置运行。
-C 使用物理自由坐标，不读取训练权重或 TRAIN 统计；D 使用与 A 相同的权重与归一化。
-主入口不读取旧成功路径、不调用旧搜索/恢复/bypass，也没有采样后的轨迹修复。
-下面原快照说明与旧入口保留作历史资料和独立基线，旧失败与验收范围不变。
+下面保留项目早期可视化快照和入口。
 
 ---
 

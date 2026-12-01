@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib
 import mujoco
 import numpy as np
-from model_test.robot_model_spec_v5 import RobotModelSpecV5
+from model_test.robot_model_spec_v5 import RobotModelSpecV5, load_urdf_spec
 from .contracts import Snapshot,SceneSpec
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ class Robot:
             ROOT / "dual_arm_space_robot_2026/urdf/dual_arm_space_robot_2026.urdf",
             simulation_timestep=physics_dt, continuum_kp=100., continuum_kd=5.,
             continuum_torque_limit=4., rigid_kp=200., rigid_kd=20., rigid_torque_limit=80.)
-        s = mujoco.MjSpec.from_file(str(self.spec.source_urdf))
+        s = load_urdf_spec(self.spec.source_urdf)
         s.compiler.fusestatic = False
         s.option.gravity[:] = 0
         s.option.timestep = self.spec.simulation_timestep
@@ -119,6 +119,15 @@ class Robot:
         result = np.empty((self.model.nv, self.model.nv))
         mujoco.mj_fullM(self.model, result, d.qM)
         return result
+
+    @staticmethod
+    def base_excursion(poses):
+        """Maximum displacement and rotation from the initial floating pose."""
+        poses=np.asarray(poses)
+        displacement=np.linalg.norm(poses[:,:3]-poses[0,:3],axis=1)
+        cosine=np.clip(np.abs(poses[:,3:]@poses[0,3:]),0.,1.)
+        return dict(maximum_base_translation_m=float(displacement.max()),
+                    maximum_base_rotation_rad=float(2*np.arccos(cosine.min())))
 
     def metadata(self):
         m = self.model

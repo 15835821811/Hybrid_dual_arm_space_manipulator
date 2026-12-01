@@ -38,9 +38,10 @@ def _file_audit(event,args):
 
 
 class LegacySentinel(importlib.abc.MetaPathFinder):
-    def __init__(self,allowed_data_reads=None,output_directory=None,call_backend='profile'):
+    def __init__(self,allowed_data_reads=None,output_directory=None,call_backend='profile',*,allow_comparison=False):
         if call_backend not in ('profile','trace'):raise ValueError('unknown call-audit backend')
         self.call_backend=call_backend
+        self.forbidden_prefixes=tuple(name for name in PREFIXES if not allow_comparison or name!='ffgd.baselines')
         self.calls=0;self.modules=set();self.blocked=[];self.reads=set();self.methods={};self.created_outputs=set()
         self.allowed_data_reads=None if allowed_data_reads is None else {os.path.normcase(os.path.abspath(p)) for p in allowed_data_reads}
         # CPython's import machinery probes this exact standard-library archive,
@@ -52,14 +53,14 @@ class LegacySentinel(importlib.abc.MetaPathFinder):
         self.output_directory=None if output_directory is None else os.path.normcase(os.path.abspath(output_directory))
 
     def find_spec(self,fullname,path=None,target=None):
-        if fullname.startswith(PREFIXES):
+        if fullname.startswith(self.forbidden_prefixes):
             self.blocked.append(fullname);raise ArchitectureViolation('LEGACY_IMPORT_SENTINEL: '+fullname)
         return None
 
     def profile(self,frame,event,arg):
         if event!='call':return
         name=frame.f_globals.get('__name__','')
-        if name.startswith(PREFIXES):
+        if name.startswith(self.forbidden_prefixes):
             self.blocked.append(name+'.'+frame.f_code.co_name);raise ArchitectureViolation('LEGACY_CALL_SENTINEL: '+self.blocked[-1])
         if name.startswith('ffgd.'):
             self.calls+=1;self.modules.add(name)

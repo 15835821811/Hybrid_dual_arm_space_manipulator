@@ -1,0 +1,18 @@
+\begin{table}[tbp]
+\centering
+\small
+\caption{Four-method development comparison on six tasks with two candidates each. Pose errors are the maximum across both tips for each candidate and include all candidates. Time is median task-level wall time for two candidates and planning-time validation.}
+\label{tab:comparison}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lccccc}
+\toprule
+Method & Valid & Solved & Position (mm) & Rotation (deg) & Time (s)\\
+ & candidates & tasks & median / max & median / max & per task\\
+\midrule
+Bare diffusion & 0/12 & 0/6 & 11.79 / 26.06 & 0.840 / 1.165 & 11.28\\
+Analytic + optimization & 12/12 & 6/6 & 3.28 / 3.52 & 0.545 / 0.617 & 40.21\\
+Diffusion + post-refinement & 11/12 & 6/6 & 3.29 / 4.10 & 0.569 / 0.648 & 42.28\\
+FFGD & 12/12 & 6/6 & 3.23 / 3.55 & 0.595 / 0.659 & 41.28\\
+\bottomrule
+\end{tabular}
+\end{table}
