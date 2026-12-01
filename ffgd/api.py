@@ -3,7 +3,7 @@
 No expert path, hidden solution, optimizer/search fallback or post-hoc repair is
 an accepted input. Model data/labels are only consumed by the training module.
 """
-from dataclasses import dataclass,asdict
+from dataclasses import dataclass,asdict,replace
 import hashlib
 import json
 import time
@@ -79,9 +79,13 @@ def task_codec(robot, snapshot, task, n, *, origin='pivot_zero', parameter_basis
                           nominal_joint_goal=task.nominal_joint_goal if origin=='joint_endpoints' else None)
 
 
-def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False,*,detailed_diagnostics=False,started_at=None):
+def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False,*,detailed_diagnostics=False,started_at=None,use_public_hint=True,total_physical_budget=None,physical_coordinate_scale=None,selection_policy='v1'):
     """All candidates remain in the denominator, including numerical failures."""
     total_start=time.perf_counter() if started_at is None else started_at
+    if selection_policy not in ('v1','pareto_v2'):
+        raise ValueError('Unknown trajectory selection policy')
+    measure_quality = selection_policy == 'pareto_v2'
+    validation_options = {'measure_quality':True} if measure_quality else {}
     torch.set_num_threads(budget.cpu_threads);output=Path(output);output.mkdir(parents=True,exist_ok=True)
     model,checkpoint,checkpoint_identity=load_model(checkpoint_path,device)
     if checkpoint['dataset_manifest'].get('boundary_origin','pivot_zero')!=budget.boundary_origin:raise ValueError('BOUNDARY_ORIGIN_MISMATCH')
@@ -91,9 +95,22 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     if checkpoint['dataset_manifest'].get('terminal_policy','zero_derivatives')!=task.terminal_policy:raise ValueError('CHECKPOINT_TERMINAL_TEMPLATE_MISMATCH')
     parameter_basis=checkpoint['dataset_manifest'].get('parameter_basis','control')
     condition_schema=checkpoint['dataset_manifest'].get('condition_schema',CONDITION_SCHEMA)
-    codec=task_codec(robot,initial,task,budget.control_points,origin=budget.boundary_origin,parameter_basis=parameter_basis)
     from .model_io import bind_free_coordinates
-    checkpoint=bind_free_coordinates(checkpoint,task.duration)
+    from .v2.task_condition import TASK_CONDITION_V2, bind_public_prior, encode_task
+    public_prior = None
+    if condition_schema == TASK_CONDITION_V2:
+        if budget.control_points != 24 or parameter_basis != 'interior_cosine':
+            raise ValueError('World-task prior requires the 24-control-point interior-cosine contract')
+        codec,checkpoint,hint,public_prior=bind_public_prior(robot,initial,task,checkpoint,use_hint=use_public_hint)
+    else:
+        codec=task_codec(robot,initial,task,budget.control_points,origin=budget.boundary_origin,parameter_basis=parameter_basis)
+        checkpoint=bind_free_coordinates(checkpoint,task.duration)
+    combined_budget = None
+    if total_physical_budget is not None:
+        from .v2.physical_budget import divide_budget, observed_totals
+        proposal = None if public_prior is None else public_prior['endpoint_estimate']
+        effective, combined_budget = divide_budget(total_physical_budget, budget.sampling, proposal)
+        budget = replace(budget, sampling=effective)
     if len(checkpoint['mean'])!=codec.free_dim:raise ValueError('CHECKPOINT_BOUNDARY_TEMPLATE_MISMATCH')
     tree=DifferentiableTree(robot)
     compile_seconds=0.
@@ -130,17 +147,23 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     if budget.max_guide_step_s is not None:
         while task.duration/guide_intervals>budget.max_guide_step_s:
             guide_intervals*=2
-    energy=MultiSpaceEnergy(prop,codec,geometry,task,intervals=guide_intervals,collect_task_residual=budget.sampling.task_metric,collision_aggregation=collision_aggregation,joint_peak_penalty=joint_peak_penalty,task_objective=task_objective,planning_margins=planning_margins,max_collision_step_s=budget.max_collision_step_s)
+    energy=MultiSpaceEnergy(prop,codec,geometry,task,intervals=guide_intervals,collect_task_residual=budget.sampling.task_metric,collision_aggregation=collision_aggregation,joint_peak_penalty=joint_peak_penalty,task_objective=task_objective,planning_margins=planning_margins,max_collision_step_s=budget.max_collision_step_s,motion_quality=budget.sampling.feasibility_first)
     energy.capture_metric_state=budget.sampling.local_metric!='none'
     if guide_weights is not None:
         if set(guide_weights)!=set(energy.weights) or any(not np.isfinite(v) or v<=0 for v in guide_weights.values()):raise ValueError('provide positive weights for all five physical energy terms')
         energy.weights.update(guide_weights)
     if any(name not in energy.weights for name in disabled_guide_terms):raise ValueError('unknown ablation term')
     for name in disabled_guide_terms:energy.weights[name]=0.
-    tokens=encode_condition(robot,initial,task,prop.H.numpy(),schema=condition_schema)
+    if public_prior is not None:
+        tokens=encode_task(robot,initial,task,prop.H.numpy(),hint,public_prior['condition_mode'])
+    else:
+        tokens=encode_condition(robot,initial,task,prop.H.numpy(),schema=condition_schema)
     condition=normalize_condition(tokens[None],np.zeros((1,len(tokens)),bool),checkpoint,device)
     from .guidance_metric import acceleration_metric
-    metric=acceleration_metric(codec,checkpoint['scale'],robot.spec.planner_acceleration_limits,energy.grid,
+    if physical_coordinate_scale is not None and (not np.isfinite(physical_coordinate_scale) or physical_coordinate_scale <= 0.):
+        raise ValueError('Invalid physical coordinate scale')
+    guide_scale = checkpoint['scale'] if physical_coordinate_scale is None else np.full(codec.free_dim, physical_coordinate_scale)
+    metric=acceleration_metric(codec,guide_scale,robot.spec.planner_acceleration_limits,energy.grid,
                                budget.sampling.acceleration_metric_weight,
                                coordinate_space='control' if budget.sampling.trust_region=='control' else 'normalized')
     start=total_start;records=[];valid=[]
@@ -164,6 +187,13 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                   guidance_metric_condition=float(torch.linalg.cond(metric)),
                   method=('GUIDED_DIFFUSION_ABLATION' if disabled_guide_terms else 'GUIDED_DIFFUSION') if budget.sampling.guide_steps else 'LEARNED_PRIOR_WITHOUT_GUIDANCE')
     manifest['profile']=profile
+    manifest['selection_policy']=selection_policy
+    if public_prior is not None:
+        manifest['public_prior'] = public_prior
+    if combined_budget is not None:
+        manifest['total_physical_budget'] = combined_budget
+    if physical_coordinate_scale is not None:
+        manifest['physical_coordinate_scale'] = physical_coordinate_scale
     manifest['profile_hash']=hashlib.sha256(json.dumps(profile,sort_keys=True).encode()).hexdigest()
     manifest['initial_state_hash']=hashlib.sha256(initial.state.tobytes()).hexdigest()
     atomic_json(output/'planning_manifest.json',manifest)
@@ -189,13 +219,12 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                     if detailed_diagnostics:
                         np.savez_compressed(folder/'current_step.npz',input=value['input'],index=value['index'],noise_level=value['noise_level'])
                 else:
-                    updates=value['updates'];query_counters['full_energy_gradients']+=len(updates);query_counters['autograd_engine_calls']+=len(updates)
+                    updates=value['updates']
                     if updates and updates[0].get('task_metric'):
                         rows=updates[0]['task_metric']['residual_dimension'];query_counters['task_jacobian_rows']+=rows
                         query_counters['autograd_engine_calls']+=int(np.ceil(rows/budget.sampling.jacobian_batch_size))
                     if updates and updates[0].get('local_metric'):
                         local=updates[0]['local_metric']
-                        query_counters['local_metric_refreshes']+=1
                         query_counters['local_metric_native_states']+=local['native_pose_states']
                         query_counters['local_metric_collision_gradient_calls']+=local['collision_rows']
                     if detailed_diagnostics:
@@ -204,9 +233,11 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                         atomic_json(folder/f'step_{value["index"]:03d}.json',{k:v for k,v in value.items() if k not in arrays})
             def checked_energy(z):
                 nonlocal energy_calls
-                energy_calls+=1
                 check_budget()
                 if time.perf_counter()-start>budget.max_wall_seconds:raise RuntimeError('PLANNING_WALL_BUDGET_EXHAUSTED')
+                if combined_budget is not None and energy_calls >= combined_budget['backend_allowance']['energy_evaluations']:
+                    raise RuntimeError('PLANNING_PHYSICAL_COST_BUDGET_EXHAUSTED')
+                energy_calls+=1
                 terms=energy.evaluate(z);checked_energy.diagnostics=energy.last_diagnostics
                 checked_energy.task_residual=energy.last_task_residual
                 query_counters['completed_energy_evaluations']+=1
@@ -214,20 +245,28 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                 return terms
             def local_metric():
                 from .guidance_metric import instantaneous_task_metric
-                return instantaneous_task_metric(robot,codec,checkpoint['scale'],task,energy.collision_grid,energy.last_metric_qpos,
+                return instantaneous_task_metric(robot,codec,guide_scale,task,energy.collision_grid,energy.last_metric_qpos,
                     task_weight=energy.weights['task'],task_fraction=energy.planning_margins['task_tolerance_fraction'],task_objective=energy.task_objective,
                     geometry=geometry,collision_weight=energy.weights['collision'],buffer=energy.buffer,collision_aggregation=energy.collision_aggregation)
+            def count_query(key):
+                query_counters[key]+=1
+                if key=='full_energy_gradients':
+                    query_counters['autograd_engine_calls']+=1
             checked_energy.weights=energy.weights
             actual_inputs=[]
             hook=model.register_forward_pre_hook(lambda model,args:actual_inputs.append(args[0].detach().cpu().numpy().copy()))
             try:
                 result=sample(model,condition,codec.free_dim,seed,budget.sampling,checked_energy,checkpoint['mean'],checkpoint['scale'],observer=observe,
-                              control_jacobian=torch.tensor(codec.N*checkpoint['scale'][None,:],dtype=torch.float64),audit_inactive_energy=detailed_diagnostics,metric=metric,
-                              metric_callback=local_metric if budget.sampling.local_metric!='none' else None)
+                              control_jacobian=torch.tensor(codec.N*checkpoint['scale'][None,:],dtype=torch.float64),audit_inactive_energy=detailed_diagnostics and not budget.sampling.feasibility_first,metric=metric,
+                              metric_callback=local_metric if budget.sampling.local_metric!='none' else None,
+                              physical_coordinate_scale=physical_coordinate_scale,count_query=count_query)
             finally:
                 hook.remove();record['observed_network_calls']=len(actual_inputs)
                 record['physical_energy_evaluations']=energy_calls
                 record['query_counters']=query_counters
+                if combined_budget is not None:
+                    record['total_physical_counts'] = observed_totals(combined_budget, dict(energy_evaluations=energy_calls,
+                        gradient_evaluations=query_counters['full_energy_gradients'], local_metric_refreshes=query_counters['local_metric_refreshes']))
                 if detailed_diagnostics and actual_inputs:
                     np.save(folder/'observed_network_inputs.npy',np.stack(actual_inputs))
             if len(actual_inputs)!=budget.sampling.steps:raise RuntimeError('ACTUAL_NETWORK_CALL_COUNT_MISMATCH')
@@ -238,9 +277,16 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
             record.update(network_consumed_each_ddim_output=True,guided_updates_accepted=len(accepted_updates),
                           nonfinal_guided_steps_consumed=sum(
                               any(update['accepted'] for update in row['updates'])
-                              and not np.array_equal(row['clean'].astype(np.float32),row['guided'].astype(np.float32))
+                              and row.get('intervention_changed', not np.array_equal(row['clean'].astype(np.float32),row['guided'].astype(np.float32)))
                               and row['clean_to_next_state_gain']!=0
                               for row in trace[:-1]))
+            if budget.sampling.feasibility_first:
+                record['prior_pullback_fraction_by_step'] = [row.get('prior_pullback_fraction') for row in trace]
+                record['guided_noise_steps'] = [row['index'] for row in trace if row['active']]
+                record['guidance_priority_counts'] = {
+                    merit: sum(update['priority_merit']==merit for row in trace for update in row['updates'])
+                    for merit in ('feasibility','quality')
+                }
             if accepted_updates:
                 record['first_accepted_guide_terms']=accepted_updates[0]['terms_after']
                 record['last_accepted_guide_terms']=accepted_updates[-1]['terms_after']
@@ -257,7 +303,7 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
             record.update(sampled=True,network_calls=result['network_calls'],initial_noise_hash=result['initial_noise_hash'],
                           ddim_noise_levels=[row['noise_level'] for row in trace],
                           post_sampling_trajectory_repair_calls=result['post_sampling_trajectory_repair_calls'],identity=candidate.identity)
-            report=validate(candidate,initial,task,prop,codec,geometry,profile)
+            report=validate(candidate,initial,task,prop,codec,geometry,profile,**validation_options)
             record['validation_elapsed_seconds']=time.perf_counter()-start
             atomic_json(folder/'validation.json',report);record.update(validated=True,status=report['status'],validation=report)
             # Validation belongs to total planning time. Preserve its physical
@@ -285,10 +331,19 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
         atomic_json(output/'progress.json',dict(completed=len(records),requested=len(budget.seeds),valid=len(valid)))
         print(json.dumps(dict(candidate=index,seed=seed,status=record['status'],elapsed_seconds=record['elapsed_seconds'])),flush=True)
     valid.sort(key=lambda value:(value[0],value[1]))
-    selected=valid[0][2] if valid else None
+    ranking = None
+    selected_index = valid[0][1] if valid else None
+    if measure_quality:
+        from .v2.ranking import rank
+        ranking = rank(records, task)
+        selected_index = ranking['selected_index']
+    selected=next((candidate for _, index, candidate in valid if index==selected_index),None)
     result=dict(status='PLAN_VALID' if selected is not None else 'NO_VALID_CANDIDATE',requested_candidates=len(budget.seeds),
-                sampled=sum(r['sampled'] for r in records),valid=len(valid),records=records,selected_index=valid[0][1] if valid else None,
-                selection='lowest fixed normalized task error plus nominal torque ratio among read-only valid candidates',
+                sampled=sum(r['sampled'] for r in records),valid=len(valid),records=records,selected_index=selected_index,
+                selection=('lowest fixed normalized task error plus nominal torque ratio among read-only valid candidates'
+                           if selection_policy=='v1' else selection_policy),
                 wall_seconds=time.perf_counter()-start,repair_calls=0)
+    if ranking is not None:
+        result.update(ranking)
     atomic_json(output/'planning_result.json',result)
     return selected,result

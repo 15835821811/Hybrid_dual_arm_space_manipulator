@@ -1,0 +1,27 @@
+{
+  "schema": "ffgd_hint16_protocol_v1",
+  "generator_preset": "configs/ffgd/unified/joint_pair_paper_test24.json",
+  "seed": 572039,
+  "candidate_seeds": [572051, 572063, 572069],
+  "paired_bootstrap_seed": 572087,
+  "paired_bootstrap_replicates": 20000,
+  "tasks_per_stratum": 4,
+  "nonstraight_slots": [1, 3],
+  "strata": [
+    {"name": "standard_roomy", "tight": false, "durations_seconds": [8.0, 11.0, 13.0, 16.0]},
+    {"name": "standard_tight", "tight": true, "durations_seconds": [8.0, 11.0, 13.0, 16.0]},
+    {"name": "short_roomy", "tight": false, "durations_seconds": [4.5, 5.0, 5.5, 6.0]},
+    {"name": "short_tight", "tight": true, "durations_seconds": [4.5, 5.0, 5.5, 6.0]}
+  ],
+  "hint": {
+    "intervals": 24,
+    "trust_radius": 0.14,
+    "damping": 12.0,
+    "trial_scales": [1.0, 0.35],
+    "refinements": 1
+  },
+  "pose_envelope_m": 0.02,
+  "pose_envelope_deg": 3.5,
+  "pilot_modes_per_family": [4, 8],
+  "pilot_worker_upper_bound": 8
+}

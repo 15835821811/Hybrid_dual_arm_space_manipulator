@@ -47,8 +47,10 @@ def selection_score(report,task):
     return max(normalized,default=0.)+report['max_nominal_torque_ratio']
 
 
-def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_intervals=None):
+def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_intervals=None,*,measure_quality=False):
     if getattr(propagator,'prediction_mode',None)=='full_state':
+        if measure_quality:
+            raise ValueError('Native V2 motion quality requires the reduced propagation contract')
         from .full_state_validation import validate_full_state
         return validate_full_state(candidate,snapshot,task,propagator,codec,geometry,profile)
     def pulse_key(pulses):
@@ -129,6 +131,7 @@ def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_inter
     from .propagation import native_subtree_momentum
     accelerations=codec.evaluate(z,grid,2)
     distance_queries=0
+    squared_load=[]
     for i,t in enumerate(grid):
         if i%128==0:check_budget()
         d.qpos[:]=xs[i];d.qvel[:]=vs[i];mujoco.mj_forward(m,d)
@@ -145,6 +148,8 @@ def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_inter
         aa=r.B@accelerations[i];ab=-np.linalg.solve(M[np.ix_(b,b)],M[np.ix_(b,a)]@aa+h[b])
         tau=M[np.ix_(a,b)]@ab+M[np.ix_(a,a)]@aa+h[a]
         max_torque=max(max_torque,float(np.max(abs(tau)/r.spec.torque_limits)))
+        if measure_quality:
+            squared_load.append(float(np.mean((tau/r.spec.torque_limits)**2)))
         base_residual=max(base_residual,float(np.max(abs(M[np.ix_(b,b)]@ab+M[np.ix_(b,a)]@aa+h[b]))))
         for target in task.poses:
             if target.time!=t:continue
@@ -164,6 +169,13 @@ def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_inter
                   continuous_time_collision_proof=False,grid_points=len(grid),output_candidate_hash=candidate.identity)
     report.update(momentum_linear=momentum_linear,momentum_angular=momentum_angular)
     report.update(r.base_excursion(xs[:,r.base_qpos]))
+    if measure_quality:
+        accel_loss=np.mean((accelerations/r.spec.planner_acceleration_limits)**2,axis=1)
+        report['motion_quality']=dict(peak_torque_ratio=max_torque,
+            rms_torque_ratio=float(np.sqrt(np.trapz(squared_load,grid)/task.duration)),
+            normalized_acceleration_integral=float(np.trapz(accel_loss,grid)/task.duration),
+            minimum_clearance_m=min_clearance, maximum_base_translation_m=report['maximum_base_translation_m'],
+            maximum_base_rotation_rad=report['maximum_base_rotation_rad'])
     report.update(native_geometry_distance_queries=distance_queries,native_actuation_mass_calls=len(grid))
     after=input_identity(candidate,snapshot,task)
     if before!=after:raise RuntimeError('VALIDATOR_MUTATED_INPUT')

@@ -1,0 +1,12 @@
+{
+  "schema": "ffgd_v2_guidance_ablation_v1",
+  "planning_preset": "configs/ffgd/unified/plan_joint_pair_alignment.json",
+  "seed": 731029,
+  "candidate_seeds": [731051, 731059, 731081],
+  "tasks_per_stratum": 3,
+  "physical_coordinate_scale": 0.16407545020385472,
+  "total_physical_budget": {"gradient_evaluations": 12, "local_metric_refreshes": 12, "energy_evaluations": 36},
+  "wall_checkpoints_seconds": [15, 30, 60, 120, 240, 450],
+  "transports": ["retain_network_noise", "reconstruct_noise", "direct_ddim_state"],
+  "placements": ["late", "distributed_mid", "mixed"]
+}

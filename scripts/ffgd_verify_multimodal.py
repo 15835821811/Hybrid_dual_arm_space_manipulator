@@ -27,9 +27,9 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def invoke_cli(output, name, *args):
+def invoke_cli(output, name, *args, cwd=ROOT):
     command = [sys.executable, '-m', 'ffgd.cli', *map(str, args)]
-    process = subprocess.run(command, cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace',
+    process = subprocess.run(command, cwd=cwd, capture_output=True, encoding='utf-8', errors='replace',
                              env=dict(os.environ, PYTHONUTF8='1', OPENBLAS_NUM_THREADS='1'))
     (output / f'{name}.log').write_text(process.stdout + '\n' + process.stderr, encoding='utf-8')
     try:

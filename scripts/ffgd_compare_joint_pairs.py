@@ -32,15 +32,15 @@ def checked_sha(path, expected):
     return digest
 
 
-def source_digest():
+def source_digest(root=ROOT):
     digest = hashlib.sha256()
-    for path in sorted((ROOT / 'ffgd').rglob('*.py')):
-        digest.update(str(path.relative_to(ROOT)).encode())
+    for path in sorted((root / 'ffgd').rglob('*.py')):
+        digest.update(str(path.relative_to(root)).encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
-def run_stage(output, task_path, experiment, method, seeds, source):
+def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=invoke_cli):
     command, identity = METHODS[method]
     config_path = output.parent.parent / f'{method}_plan.json'
     if command == 'benchmark':
@@ -61,7 +61,7 @@ def run_stage(output, task_path, experiment, method, seeds, source):
             if attempt_path.exists():
                 receipt = read_json(attempt_path)
             else:
-                receipt = invoke_cli(output, name, command, '--config', config_path, *extra)
+                receipt = invoke(output, name, command, '--config', config_path, *extra)
                 write_json(attempt_path, receipt)
             # A native Windows access violation has no physics verdict. Retry
             # once with exactly the same inputs and keep both process records.

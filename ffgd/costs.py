@@ -44,7 +44,7 @@ def rotation_log(R,angle=None):
 
 
 class MultiSpaceEnergy:
-    def __init__(self,propagator,codec,geometry,task,intervals=32,buffer=.002,torque_fraction=.8,collect_task_residual=False,collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,*,max_collision_step_s=None):
+    def __init__(self,propagator,codec,geometry,task,intervals=32,buffer=.002,torque_fraction=.8,collect_task_residual=False,collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,*,max_collision_step_s=None,motion_quality=False):
         if codec.duration!=task.duration:raise ValueError('time contract mismatch')
         def pulse_identity(items):return [(p.start,p.end,tuple(p.peak_force)) for p in items]
         if pulse_identity(getattr(propagator,'target_force_pulses',()))!=pulse_identity(task.target_force_pulses):raise ValueError('PROPAGATOR_TASK_FORCE_MISMATCH')
@@ -67,6 +67,7 @@ class MultiSpaceEnergy:
         self.task_count=len(task.poses)+len(task.intervals)
         if task.intervals and collect_task_residual:raise ValueError('INTERVAL_TASK_METRIC_NOT_IMPLEMENTED')
         self.buffer,self.torque_fraction=buffer,torque_fraction
+        self.motion_quality=motion_quality
         self.weights=dict(task=1.,collision=1.,joint=1.,actuator=1.,smoothness=1e-3)
         self.collision_guide=ConvexSupportGuide(geometry)
         self.collect_task_residual=collect_task_residual;self.last_task_residual=None
@@ -269,6 +270,21 @@ class MultiSpaceEnergy:
             terms['joint']=terms['joint']+torch.stack(peaks).max()
             if actual_violation is not None:terms['joint']=terms['joint']+torch.stack(actual_peaks).max()
         terms['total']=sum(self.weights[k]*v for k,v in terms.items())
+        if self.motion_quality:
+            acceleration = integral((out['qdd']/tensor(r.spec.planner_acceleration_limits)).square().mean(1))
+            load = torch.stack(raw).abs()/tensor(r.spec.torque_limits)
+            mean_load = integral(load.square().mean(1))
+            peak_load = load.square().max()
+            clearance = torch.stack(minima)[self.collision_order]
+            clearance_loss = (1 - (clearance/.015).clamp(0., 1.)).square()
+            clearance_loss = torch.trapezoid(clearance_loss, tensor(self.collision_grid)) / self.task.duration
+            base = out['qpos'][:, r.base_qpos]
+            base_translation = ((base[:, :3]-base[0, :3])/.10).square().sum(1)
+            alignment = (base[:, 3:] @ base[0, 3:]).square().clamp(max=1.)
+            base_rotation = (1-alignment) / np.sin(np.deg2rad(6.))**2
+            terms['feasibility'] = sum(self.weights[k]*terms[k] for k in ('task', 'collision', 'joint', 'actuator'))
+            terms['quality'] = (.40*acceleration + .35*(.5*mean_load+.5*peak_load)
+                                + .10*clearance_loss + .15*integral(base_translation+base_rotation))
         self.last_task_residual=(torch.cat(task_residuals)*np.sqrt(self.weights['task']/len(self.task.poses))) if task_residuals else None
         self.last_diagnostics=dict(grid_points=len(self.grid),all_eligible_pairs=len(self.geometry.pairs),
                                    collision_aggregation=self.collision_aggregation,

@@ -34,6 +34,8 @@ class SamplingBudget:
     trust_region: str = 'normalized'
     low_noise_points: int = 0
     correct_late_constraint_conflicts: bool = False
+    guidance_placement: str = 'late'
+    feasibility_first: bool = False
 
     def __post_init__(self):
         if not 1<=self.steps<=1000 or not 0<=self.guide_steps<=self.steps:raise ValueError('invalid DDIM schedule')
@@ -43,7 +45,7 @@ class SamplingBudget:
         if not 1<=self.jacobian_batch_size<=12:raise ValueError('invalid Jacobian VJP batch size')
         if self.max_step_coefficient is not None and (not np.isfinite(self.max_step_coefficient) or self.max_step_coefficient<=0):raise ValueError('invalid step coefficient cap')
         if type(self.rejection_backoff) is not bool:raise ValueError('invalid rejection backoff')
-        if self.guidance_transport not in ('reconstruct_noise','retain_network_noise'):raise ValueError('invalid guidance transport')
+        if self.guidance_transport not in ('reconstruct_noise','retain_network_noise','direct_ddim_state'):raise ValueError('invalid guidance transport')
         if self.line_rule not in ('halving','quadratic_rejection'):raise ValueError('invalid bounded line rule')
         if self.local_metric not in ('none','instantaneous_multispace'):raise ValueError('invalid local guidance metric')
         if self.task_metric and self.local_metric!='none':raise ValueError('select one task curvature implementation')
@@ -57,6 +59,10 @@ class SamplingBudget:
             raise ValueError('invalid late constraint conflict flag')
         if self.correct_late_constraint_conflicts and (not self.balance_terms or self.trust_region!='late_control'):
             raise ValueError('late conflict correction requires term balancing and the late control metric')
+        if self.guidance_placement not in ('late', 'distributed_mid', 'mixed'):
+            raise ValueError('invalid guidance placement')
+        if self.feasibility_first and self.balance_terms:
+            raise ValueError('Select a single feasibility priority rule')
 
 
 def ddim_schedule(steps, low_noise_points, alpha):
@@ -131,7 +137,55 @@ def sampling_schedule(budget):
     return alpha,schedule
 
 
-def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=None,metric_callback=None):
+def guidance_indices(budget):
+    count, steps = budget.guide_steps, budget.steps
+    if not count:
+        return ()
+    if budget.guidance_placement == 'late':
+        return tuple(range(steps-count, steps))
+    late = (count+1)//2 if budget.guidance_placement == 'mixed' else 0
+    middle = count-late
+    if middle:
+        stop = min(max(int(.72*steps), middle)-1, steps-late-1)
+        start = min(int(.25*steps), stop-middle+1)
+        distributed = np.rint(np.linspace(start, stop, middle)).astype(int).tolist()
+    else:
+        distributed = []
+    selected = tuple(distributed + list(range(steps-late, steps)))
+    if len(set(selected)) != count or min(selected) < 0:
+        raise ValueError('Could not place the declared guidance updates')
+    return selected
+
+
+def network_prediction(model, state, time_index, condition, alpha):
+    with torch.no_grad():
+        velocity = model(state[None], torch.tensor([time_index], device=state.device), condition)[0]
+    signal, sigma = float(torch.sqrt(alpha[time_index])), float(torch.sqrt(1-alpha[time_index]))
+    return signal*state-sigma*velocity, signal, sigma
+
+
+def ddim_transition(state, clean, guided, signal, sigma, next_alpha, transport):
+    decomposition = guided if transport == 'reconstruct_noise' else clean
+    residual = (state-signal*decomposition)/sigma
+    following = next_alpha**.5 * guided + (1-next_alpha)**.5 * residual
+    gain = next_alpha**.5 - (1-next_alpha)**.5 * signal/sigma if transport == 'reconstruct_noise' else next_alpha**.5
+    error = float(torch.max(abs(state-signal*decomposition-sigma*residual)))
+    return following, gain, error
+
+
+def directional_pullback(previous_clean, delivered_delta, next_clean, control_jacobian):
+    adjustment = delivered_delta
+    observed = next_clean-(previous_clean+delivered_delta)
+    if control_jacobian is not None:
+        adjustment = control_jacobian @ adjustment
+        observed = control_jacobian @ observed
+    squared = float(adjustment @ adjustment)
+    if squared <= 1.e-16:
+        return None
+    return float(-(adjustment @ observed)/squared)
+
+
+def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=None,metric_callback=None,*,count_query=None):
     """Prepare one bounded physical update block independently of the network."""
     free_dim=len(scale)
     if budget.guide_steps and energy is None:raise ValueError('missing physical energy')
@@ -169,6 +223,8 @@ def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=No
             if budget.local_metric!='none' and update==0:
                 import time
                 metric_start=time.perf_counter()
+                if count_query is not None:
+                    count_query('local_metric_refreshes')
                 addition,local_metric_diagnostics=metric_callback()
                 if addition.shape!=(free_dim,free_dim) or not torch.isfinite(addition).all():raise ValueError('INVALID_LOCAL_METRIC')
                 regularizer=torch.eye(free_dim,dtype=variable.dtype) if base_metric is None else base_metric
@@ -189,14 +245,21 @@ def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=No
                 metric_diagnostics=dict(refresh_step=index,residual_dimension=len(J),full_free_dimension=free_dim,
                                         condition=float(torch.linalg.cond(local_metric)),jacobian_singular_values=singular.tolist(),
                                         seconds=time.perf_counter()-metric_start)
+            merit = 'total'
+            if budget.feasibility_first:
+                if 'feasibility' not in terms or 'quality' not in terms:
+                    raise ValueError('Priority guidance requires feasibility and quality energies')
+                merit = 'feasibility' if float(terms['feasibility'].detach()) > 1.e-10 else 'quality'
+            if count_query is not None:
+                count_query('full_energy_gradients')
             if budget.balance_terms:
                 grad,effective_weights,balance=balanced_gradient(terms,variable,energy.weights,step_metric_factor,
                     correct_conflicts=use_late_metric and budget.correct_late_constraint_conflicts)
             else:
-                grad=torch.autograd.grad(terms['total'],variable)[0]
+                grad=torch.autograd.grad(terms[merit],variable)[0]
                 effective_weights=balance=None
             conflict_adjusted=balance is not None and any(x['conflict_adjustment']>0 for x in balance.values())
-            total=terms['total'] if effective_weights is None else sum(terms[name]*w for name,w in effective_weights.items())
+            total=terms[merit] if effective_weights is None else sum(terms[name]*w for name,w in effective_weights.items())
             if not torch.isfinite(grad).all() or not torch.isfinite(terms['total']):raise ValueError('NONFINITE_GUIDANCE')
             direction=grad if step_metric_factor is None else torch.cholesky_solve(grad[:,None],step_metric_factor).squeeze(1)
             directional_descent=float(grad@direction)
@@ -226,10 +289,11 @@ def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=No
             for trial in range(budget.line_trials):
                 proposal=(guided-step*delta).detach()
                 with torch.no_grad():after_terms=energy(mean+scale*proposal)
-                trial_value=(float(after_terms['total']) if effective_weights is None else
+                trial_value=(float(after_terms[merit]) if effective_weights is None else
                              sum(float(after_terms[name])*w for name,w in effective_weights.items()))
                 trial_evaluations.append(dict(scale=step,energy=trial_value if np.isfinite(trial_value) else None))
-                if np.isfinite(trial_value) and trial_value<=before:
+                guarded = not budget.feasibility_first or float(after_terms['feasibility']) <= max(float(terms['feasibility'].detach()), 1.e-10)
+                if np.isfinite(trial_value) and trial_value<=before and guarded:
                     guided=proposal;after=trial_value;accepted=True;chosen=step;break
                 if trial+1<budget.line_trials:
                     step=rejected_trial_scale(before,trial_value,directional_delta,step,budget.line_rule)
@@ -260,12 +324,14 @@ def build_guidance_step(budget,energy,mean,scale,control_jacobian=None,metric=No
             updates[-1]['term_gradient_balance']=balance
             updates[-1]['constraint_conflict_adjusted']=conflict_adjusted
             updates[-1]['trust_region']='control' if control_trust else 'normalized'
+            if budget.feasibility_first:
+                updates[-1]['priority_merit'] = merit
         return guided,updates,step_terms
 
     return step
 
 
-def sample(model,condition,free_dim,seed,budget,energy=None,mean=None,scale=None,observer=None,control_jacobian=None,audit_inactive_energy=False,metric=None,metric_callback=None):
+def sample(model,condition,free_dim,seed,budget,energy=None,mean=None,scale=None,observer=None,control_jacobian=None,audit_inactive_energy=False,metric=None,metric_callback=None,physical_coordinate_scale=None,count_query=None):
     """One candidate, exactly the requested network calls; never adds seeds."""
     device=next(model.parameters()).device
     generator=torch.Generator(device=device).manual_seed(seed)
@@ -275,43 +341,69 @@ def sample(model,condition,free_dim,seed,budget,energy=None,mean=None,scale=None
     mean=torch.zeros(free_dim,dtype=torch.float64) if mean is None else torch.as_tensor(mean,dtype=torch.float64)
     scale=torch.ones(free_dim,dtype=torch.float64) if scale is None else torch.as_tensor(scale,dtype=torch.float64)
     if mean.shape!=(free_dim,) or scale.shape!=(free_dim,) or bool((scale<=0).any()):raise ValueError('invalid reversible scaler')
-    guide_step=build_guidance_step(budget,energy,mean,scale,control_jacobian,metric,metric_callback)
+    if physical_coordinate_scale is None:
+        guide_mean, guide_scale, guide_jacobian = mean, scale, control_jacobian
+    else:
+        if not np.isfinite(physical_coordinate_scale) or physical_coordinate_scale <= 0. or control_jacobian is None:
+            raise ValueError('Invalid shared physical coordinate scale')
+        guide_mean = torch.zeros_like(mean)
+        guide_scale = torch.full_like(scale, physical_coordinate_scale)
+        guide_jacobian = (control_jacobian/scale[None, :])*physical_coordinate_scale
+    guide_step=build_guidance_step(budget,energy,guide_mean,guide_scale,guide_jacobian,metric,metric_callback,count_query=count_query)
+    planned_guidance=set(guidance_indices(budget))
     trace=[];calls=0
+    direct = budget.guidance_transport == 'direct_ddim_state'
+    v2_diagnostics = budget.feasibility_first or direct or budget.guidance_placement != 'late'
+    previous = None
     model.eval()
     for index,k in enumerate(schedule):
         input_x=x.detach().clone()
         if observer:observer('before_step',dict(index=index,noise_level=int(k),input=input_x.cpu().numpy()))
-        with torch.no_grad():v=model(x[None,:],torch.tensor([k],device=device),condition)[0]
+        clean,a,s=network_prediction(model,x,k,condition,alpha)
         calls+=1
-        a=float(torch.sqrt(alpha[k]));s=float(torch.sqrt(1-alpha[k]))
-        clean=a*x-s*v;original=clean.detach().cpu().double()
-        guided=original.clone();updates=[]
-        active=index>=budget.steps-budget.guide_steps
+        original=clean.detach().cpu().double()
+        updates=[]
+        active=index in planned_guidance
+        next_alpha=float(alpha[schedule[index+1]]) if index+1<len(schedule) else 1.
+        if v2_diagnostics:
+            unguided,_,unguided_error = ddim_transition(x,clean,clean,a,s,next_alpha,'retain_network_noise')
+        intervention = unguided.detach().cpu().double() if direct else original
+        guided = intervention.clone()
         step_terms=None
         if not active and audit_inactive_energy:
             if energy is None:raise ValueError('missing energy for inactive-step audit')
             with torch.no_grad():diagnostic=energy(mean+scale*guided)
             if not all(torch.isfinite(v) for v in diagnostic.values()):raise ValueError('NONFINITE_ENERGY_AUDIT')
             step_terms={name:float(value) for name,value in diagnostic.items()}
-        if active:guided,updates,step_terms=guide_step(guided,index,s)
+        if active:
+            update_sigma = float(np.sqrt(1.-next_alpha)) if direct else s
+            if physical_coordinate_scale is None:
+                guided,updates,step_terms=guide_step(guided,index,update_sigma)
+            else:
+                physical = (mean+scale*guided)/physical_coordinate_scale
+                updated,updates,step_terms=guide_step(physical,index,update_sigma)
+                guided = guided+(physical_coordinate_scale/scale)*(updated-physical)
         gc=guided.to(device=device,dtype=x.dtype)
-        # Explicit guided DDIM intervention: retain the current network noise
-        # estimate so changing clean is not simultaneously cancelled in noise.
-        # Historical reconstruction remains an explicit compatibility policy.
-        # Both consume fresh x_k and current network output; neither restores
-        # a historical path, optimizes after sampling, or adds network calls.
-        decomposition_clean=clean if budget.guidance_transport=='retain_network_noise' else gc
-        noise=(x-a*decomposition_clean)/s
-        next_alpha=float(alpha[schedule[index+1]]) if index+1<len(schedule) else 1.
-        x=(next_alpha**.5)*gc+((1-next_alpha)**.5)*noise
+        if direct:
+            x=gc
+            gain=1.
+            decomposition_error=unguided_error
+        else:
+            x,gain,decomposition_error=ddim_transition(x,clean,gc,a,s,next_alpha,budget.guidance_transport)
         if not torch.isfinite(x).all():raise ValueError('NONFINITE_SAMPLE')
         trace.append(dict(index=index,noise_level=int(k),input=input_x.cpu().numpy(),clean=original.numpy(),guided=guided.detach().numpy(),
                           output=x.detach().cpu().numpy(),active=active,updates=updates,
                           energies_before_guidance=step_terms,energy_status='MEASURED' if step_terms is not None else 'NOT_RUN',
                           guidance_transport=budget.guidance_transport,
-                          decomposition_reference='network_clean' if budget.guidance_transport=='retain_network_noise' else 'guided_clean',
-                          clean_to_next_state_gain=next_alpha**.5 if budget.guidance_transport=='retain_network_noise' else next_alpha**.5-(1-next_alpha)**.5*a/s,
-                          decomposition_error=float(torch.max(abs(input_x-a*decomposition_clean-s*noise)))))
+                          decomposition_reference='guided_clean' if budget.guidance_transport=='reconstruct_noise' else 'network_clean',
+                          clean_to_next_state_gain=gain,decomposition_error=decomposition_error))
+        if v2_diagnostics:
+            pullback = None if previous is None else directional_pullback(*previous, original, control_jacobian)
+            delivered = next_alpha**.5 * (x-unguided).detach().cpu().double()
+            previous = (original, delivered) if active else None
+            trace[-1].update(intervention_space='ddim_state' if direct else 'predicted_clean',
+                             intervention_changed=not torch.equal(intervention.float(), guided.float()),
+                             prior_pullback_fraction=pullback)
         if observer:observer('completed_step',trace[-1])
     return dict(free=(mean+scale*x.detach().cpu().double()).numpy(),seed=seed,network_calls=calls,trace=trace,
                 post_sampling_trajectory_repair_calls=0,initial_noise_hash=hashlib.sha256(trace[0]['input'].tobytes()).hexdigest())

@@ -187,7 +187,17 @@ def main(argv=None):
                     problem['initial']={'snapshot_file':'initial_state.npz'}
                     atomic_json(path/'problem.json',problem)
                     profile=json.loads(Path(config['profile']).read_text(encoding='utf-8-sig'))
-                    candidate,result=plan(robot,snapshot,task,config['checkpoint'],budget,profile,path,config.get('device','cpu'),config.get('disabled_guide_terms',()),config.get('guide_weights'),config.get('physics_backend','eager'),config.get('collision_aggregation','pair_mean'),config.get('joint_peak_penalty',False),config.get('task_objective','center_squared'),config.get('planning_margins'),config.get('compiled_full_step',False),detailed_diagnostics=config.get('detailed_diagnostics',False),started_at=started_at)
+                    candidate,result=plan(
+                        robot,snapshot,task,config['checkpoint'],budget,profile,path,device=config.get('device','cpu'),
+                        disabled_guide_terms=config.get('disabled_guide_terms',()),guide_weights=config.get('guide_weights'),
+                        physics_backend=config.get('physics_backend','eager'),
+                        collision_aggregation=config.get('collision_aggregation','pair_mean'),
+                        joint_peak_penalty=config.get('joint_peak_penalty',False),
+                        task_objective=config.get('task_objective','center_squared'),planning_margins=config.get('planning_margins'),
+                        compiled_full_step=config.get('compiled_full_step',False),
+                        detailed_diagnostics=config.get('detailed_diagnostics',False),started_at=started_at,
+                        use_public_hint=config.get('use_public_hint',True),total_physical_budget=config.get('total_physical_budget'),
+                        physical_coordinate_scale=config.get('physical_coordinate_scale'),selection_policy=config.get('selection_policy','v1'))
             except Exception as error:
                 from .architecture_guard import ArchitectureViolation
                 result_file=path/'planning_result.json'

@@ -50,6 +50,11 @@ def load_model(path,device='cpu'):
 
 
 def normalize_condition(tokens,padding,checkpoint,device):
-    x=(np.asarray(tokens)-checkpoint['condition_mean'])/checkpoint['condition_scale']
+    tokens=np.asarray(tokens)
+    mean,scale=checkpoint['condition_mean'],checkpoint['condition_scale']
+    if np.ndim(mean)==2:
+        kinds=tokens[...,:len(mean)].argmax(axis=-1)
+        mean,scale=mean[kinds],scale[kinds]
+    x=(tokens-mean)/scale
     x=np.where(np.asarray(padding)[...,None],0.,x)
     return dict(tokens=torch.tensor(x,device=device,dtype=torch.float32),padding_mask=torch.tensor(padding,device=device,dtype=torch.bool))
