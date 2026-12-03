@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import numpy as np
 import torch
-from .contracts import Candidate
+from .contracts import Candidate,array_hash
 from .trajectory import BOUNDARY_ORIGINS,Boundary,BoundaryCodec,basis
 from .physics import DifferentiableTree
 from .propagation import Propagator
@@ -79,13 +79,20 @@ def task_codec(robot, snapshot, task, n, *, origin='pivot_zero', parameter_basis
                           nominal_joint_goal=task.nominal_joint_goal if origin=='joint_endpoints' else None)
 
 
-def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False,*,detailed_diagnostics=False,started_at=None,use_public_hint=True,total_physical_budget=None,physical_coordinate_scale=None,selection_policy='v1'):
+def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',disabled_guide_terms=(),guide_weights=None,physics_backend='eager',collision_aggregation='pair_mean',joint_peak_penalty=False,task_objective='center_squared',planning_margins=None,compiled_full_step=False,*,detailed_diagnostics=False,started_at=None,use_public_hint=True,total_physical_budget=None,physical_coordinate_scale=None,selection_policy='v1',frontend_separate=False,reference_receipt=None,condition_task_view='full_task'):
     """All candidates remain in the denominator, including numerical failures."""
     total_start=time.perf_counter() if started_at is None else started_at
-    if selection_policy not in ('v1','pareto_v2'):
+    if reference_receipt is not None:
+        total_start-=reference_receipt['equivalent_wall_seconds']
+    if selection_policy not in ('v1','pareto_v2','pareto_task_consistent'):
         raise ValueError('Unknown trajectory selection policy')
-    measure_quality = selection_policy == 'pareto_v2'
+    if condition_task_view not in ('full_task', 'terminal_pair'):
+        raise ValueError('Unknown network task view')
+    split_clearance = selection_policy == 'pareto_task_consistent'
+    measure_quality = selection_policy != 'v1'
     validation_options = {'measure_quality':True} if measure_quality else {}
+    if split_clearance:
+        validation_options['split_clearance'] = True
     torch.set_num_threads(budget.cpu_threads);output=Path(output);output.mkdir(parents=True,exist_ok=True)
     model,checkpoint,checkpoint_identity=load_model(checkpoint_path,device)
     if checkpoint['dataset_manifest'].get('boundary_origin','pivot_zero')!=budget.boundary_origin:raise ValueError('BOUNDARY_ORIGIN_MISMATCH')
@@ -96,12 +103,22 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     parameter_basis=checkpoint['dataset_manifest'].get('parameter_basis','control')
     condition_schema=checkpoint['dataset_manifest'].get('condition_schema',CONDITION_SCHEMA)
     from .model_io import bind_free_coordinates
-    from .v2.task_condition import TASK_CONDITION_V2, bind_public_prior, encode_task
+    from .v2.task_condition import TASK_CONDITION_HYBRID, TASK_CONDITION_SCHEMAS, _terminal_hint_task, bind_public_prior, encode_task
+    condition_task = task
+    if condition_task_view == 'terminal_pair':
+        if condition_schema != TASK_CONDITION_HYBRID:
+            raise ValueError('Terminal-pair network view requires the task-consistent V2 checkpoint')
+        condition_task = _terminal_hint_task(robot, initial, task)
+        if condition_task is None:
+            raise ValueError('Terminal-pair network view requires complete targets for both end effectors')
+        condition_task = replace(condition_task, intervals=(), reference_start=None, target_force_pulses=(),
+                                 nominal_joint_goal=None)
     public_prior = None
-    if condition_schema == TASK_CONDITION_V2:
+    if condition_schema in TASK_CONDITION_SCHEMAS:
         if budget.control_points != 24 or parameter_basis != 'interior_cosine':
             raise ValueError('World-task prior requires the 24-control-point interior-cosine contract')
-        codec,checkpoint,hint,public_prior=bind_public_prior(robot,initial,task,checkpoint,use_hint=use_public_hint)
+        codec,checkpoint,hint,public_prior=bind_public_prior(robot,initial,task,checkpoint,use_hint=use_public_hint,
+                                                            reference_receipt=reference_receipt)
     else:
         codec=task_codec(robot,initial,task,budget.control_points,origin=budget.boundary_origin,parameter_basis=parameter_basis)
         checkpoint=bind_free_coordinates(checkpoint,task.duration)
@@ -109,7 +126,7 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     if total_physical_budget is not None:
         from .v2.physical_budget import divide_budget, observed_totals
         proposal = None if public_prior is None else public_prior['endpoint_estimate']
-        effective, combined_budget = divide_budget(total_physical_budget, budget.sampling, proposal)
+        effective, combined_budget = divide_budget(total_physical_budget,budget.sampling,proposal,frontend_separate=frontend_separate)
         budget = replace(budget, sampling=effective)
     if len(checkpoint['mean'])!=codec.free_dim:raise ValueError('CHECKPOINT_BOUNDARY_TEMPLATE_MISMATCH')
     tree=DifferentiableTree(robot)
@@ -155,7 +172,7 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     if any(name not in energy.weights for name in disabled_guide_terms):raise ValueError('unknown ablation term')
     for name in disabled_guide_terms:energy.weights[name]=0.
     if public_prior is not None:
-        tokens=encode_task(robot,initial,task,prop.H.numpy(),hint,public_prior['condition_mode'])
+        tokens=encode_task(robot,initial,condition_task,prop.H.numpy(),hint,public_prior['condition_mode'])
     else:
         tokens=encode_condition(robot,initial,task,prop.H.numpy(),schema=condition_schema)
     condition=normalize_condition(tokens[None],np.zeros((1,len(tokens)),bool),checkpoint,device)
@@ -188,8 +205,16 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
                   method=('GUIDED_DIFFUSION_ABLATION' if disabled_guide_terms else 'GUIDED_DIFFUSION') if budget.sampling.guide_steps else 'LEARNED_PRIOR_WITHOUT_GUIDANCE')
     manifest['profile']=profile
     manifest['selection_policy']=selection_policy
+    if condition_task_view == 'terminal_pair':
+        manifest['network_task_view'] = dict(
+            name=condition_task_view, condition_tokens_sha256=array_hash(tokens),
+            network_timed_poses=[dict(tip=pose.tip, time=pose.time) for pose in condition_task.poses],
+            physical_timed_poses=[dict(tip=pose.tip, time=pose.time) for pose in task.poses],
+            physical_intervals=[dict(tip=interval.tip, start=interval.start, end=interval.end) for interval in task.intervals],
+        )
     if public_prior is not None:
         manifest['public_prior'] = public_prior
+        manifest['public_reference_origin_sha256']=hashlib.sha256(codec.offset.tobytes()).hexdigest()
     if combined_budget is not None:
         manifest['total_physical_budget'] = combined_budget
     if physical_coordinate_scale is not None:
@@ -335,7 +360,7 @@ def plan(robot,initial,task,checkpoint_path,budget,profile,output,device='cpu',d
     selected_index = valid[0][1] if valid else None
     if measure_quality:
         from .v2.ranking import rank
-        ranking = rank(records, task)
+        ranking = rank(records, task, split_clearance=split_clearance)
         selected_index = ranking['selected_index']
     selected=next((candidate for _, index, candidate in valid if index==selected_index),None)
     result=dict(status='PLAN_VALID' if selected is not None else 'NO_VALID_CANDIDATE',requested_candidates=len(budget.seeds),

@@ -14,7 +14,9 @@ import psutil
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
-ORCH=ROOT/'artifacts/ffgd/orchestration'
+_artifact_override=os.environ.get('FFGD_CAMPAIGN_ARTIFACTS')
+ARTIFACTS=Path(_artifact_override).resolve() if _artifact_override is not None else ROOT/'artifacts/ffgd'
+ORCH=ARTIFACTS/'orchestration'
 _deadline=None
 _memory_limit=None
 
@@ -97,6 +99,8 @@ def source_hash():
 
 def unit(name, callback, budget):
     global _deadline,_memory_limit
+    if _artifact_override is not None and not (ORCH/'state.json').exists():
+        initialize()
     heavy=name not in ('software','evidence_report','execution_state_audit');lock=ORCH/'heavy_worker.lock'
     process=psutil.Process();identity=dict(pid=os.getpid(),host=platform.node(),create_time=process.create_time(),command=process.cmdline())
     if heavy:
@@ -112,11 +116,11 @@ def unit(name, callback, budget):
             event('stale_worker_lock',owner=owner);lock.unlink()
         with lock.open('x',encoding='utf-8') as f:json.dump(identity,f)
     ident=f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%S}_{name}_{uuid.uuid4().hex[:6]}"
-    path=ROOT/'artifacts/ffgd/runs'/ident; path.mkdir(parents=True)
+    path=ARTIFACTS/'runs'/ident; path.mkdir(parents=True)
     manifest=dict(id=ident, status='RUNNING',start=utc(),pid=os.getpid(),host=platform.node(),
                   process_identity=identity,command=[sys.executable,'-m','ffgd.cli',*sys.argv[1:]],source_hash=source_hash(),budget=budget)
     manifest['repository']=repository_identity(ROOT);manifest['git_head']=manifest['repository']['head']
-    memory=psutil.virtual_memory();disk=shutil.disk_usage(ROOT)
+    memory=psutil.virtual_memory();disk=shutil.disk_usage(path)
     manifest['resources']=dict(available_ram=memory.available,max_rss=int(.8*memory.available),free_disk=disk.free,logical_cpus=os.cpu_count(),reserved_cpus=budget.get('reserved_cpus',1))
     if disk.free<10*1024**3:
         if heavy:lock.unlink()

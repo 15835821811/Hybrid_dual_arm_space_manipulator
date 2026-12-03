@@ -9,7 +9,8 @@ from ffgd.data import _joint_pair_control
 from ffgd.physics import DifferentiableTree, tensor
 from ffgd.propagation import Propagator
 from ffgd.robot import Robot
-from ffgd.v2.hints import REFERENCE_MODES, TIP_OFFSET, PathEndpoint, estimate_endpoint, reference_controls
+from ffgd.v2.hints import (REFERENCE_MODES, TIP_OFFSET, PathEndpoint, estimate_endpoint, reference_controls,
+                           synchronous_hints)
 from ffgd.v2.task_condition import EndpointHint, HINT_MASK_COLUMN, encode_task, residual_codec
 
 
@@ -81,6 +82,26 @@ def test_public_estimate_keeps_exact_propagation_billing(terminal_problem):
     assert estimate['fixed']['forward_kinematics_calls'] > 0
     sync = estimate['hypotheses'][0]
     assert estimate['chosen']['loss'] < sync['initial']['loss']
+
+
+def test_synchronous_damped_least_squares_is_bounded_and_uses_public_targets(terminal_problem):
+    robot, snapshot, task, _, _, _ = terminal_problem
+    estimate = synchronous_hints(robot, snapshot, task, intervals=24, resolution=.005, trust_radius=.14,
+                                 damping=12., trial_scales=(1., .35), max_updates=4, max_trials=8,
+                                 minimum_relative_improvement=.02)
+    assert estimate['status'] == 'H1_USED'
+    assert estimate['h1']['loss'] < estimate['h0']['loss']
+    assert estimate['fixed']['goal'] == estimate['h0']['goal']
+    assert all(step['jacobian_shape'] == [12, 17] for step in estimate['updates'])
+    assert estimate['costs']['jacobian_evaluations'] <= 4
+    assert estimate['costs']['initial_path_evaluations'] == 1
+    assert estimate['costs']['trial_path_evaluations'] == len(estimate['trials']) <= 8
+    assert estimate['costs']['propagation_mass_rows'] == (1 + len(estimate['trials'])) * (2 * estimate['grid_points'] - 1)
+    assert max(trial['maximum_joint_change_rad'] for trial in estimate['trials']) <= .14 + 1e-12
+    for hint in (estimate['h0'], estimate['h1']):
+        assert hint['path_type'] == 'synchronous'
+        assert np.asarray(hint['reference_control_rad']).shape == (24, 17)
+        np.testing.assert_allclose(np.asarray(hint['goal']) / .005, np.round(np.asarray(hint['goal']) / .005), atol=1e-12)
 
 
 def test_hint_mask_changes_encoder_and_the_same_residual_reference(terminal_problem):

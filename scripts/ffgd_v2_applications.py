@@ -131,7 +131,8 @@ def run_applications(root,output,campaign,progress):
         progress(dict(operation='APPLICATION_PLANNING_AND_NATIVE_REPLAY',application=name,completed=len(reports),requested=3))
         directory=work/name
         generated=run_budgeted_case(directory/'planning',file,'GUIDED_DIFFUSION',plan,source_root,source)
-        actual=_execute_and_replay(directory/'execution',generated,execution_config,source_root)
+        actual=_execute_and_replay(directory/'execution',generated,execution_config,source_root,
+                                   allow_legacy_replay_without_digest=True)
         if actual.get('execution_run'):
             recorded=Path(actual['execution_run'])
             if (recorded/'execution.npz').is_file():

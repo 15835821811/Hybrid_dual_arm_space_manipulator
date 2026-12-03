@@ -1,9 +1,36 @@
 {
-  "schema": "ffgd_v2_campaign_v1",
+  "schema": "ffgd_v2_spec_campaign_v1",
+  "campaign_id": "ffgd_v2_task_consistent",
   "branch": "codex/ffgd-v2-task-consistent",
   "base_commit": "30f26659315e131ecb6821c3a47b5ab52a5d50fd",
-  "output": "artifacts/ffgd/v2_campaign",
-  "tracker": "paper/EXPERIMENT_TRACKER_V2.md",
+  "output": "artifacts/ffgd/v2",
+  "max_process_retries": 2,
+  "stages": {
+    "S0": ["T00", "T01", "T02", "T03", "T04", "T05"],
+    "S1": ["T10", "T11", "T12", "T13", "T14", "T15"],
+    "S2": ["T20", "T21", "T22", "T23", "T24", "T25", "T26"],
+    "S3": ["T30", "T31", "T32", "T33", "T34"],
+    "S4": ["T40", "T41", "T42", "T43", "T44", "T45", "T46"],
+    "S5": ["T50", "T51", "T52", "T53", "T54", "T55"],
+    "S6": ["T60", "T61", "T62", "T63", "T64"],
+    "S7": ["T70", "T71", "T72", "T73", "T74"]
+  },
+  "initial_budgets": {
+    "hint16_tasks": 16,
+    "test96_tasks": 96,
+    "candidates_per_task": 3,
+    "ddim_calls": 32,
+    "physical_optimization": {"gradient_evaluations": 12, "local_metric_refreshes": 12, "energy_evaluations": 36},
+    "maximum_control_change_rad": 0.05,
+    "maximum_trials": 2,
+    "wall_seconds_per_task_and_method": 450,
+    "cpu_threads": 4,
+    "train_families": 4096,
+    "val_families": 512,
+    "ablation_train_families": 1024,
+    "goal_modes_per_family": 6,
+    "multi_budget_updates": [6, 12, 24]
+  },
   "history": {
     "workspace": "../ffgd-unified-dev",
     "checkpoint": "artifacts/ffgd/runs/20261130T143529_training_d438bf/best.pt",
@@ -14,5 +41,7 @@
     "comparison_sha256": "a9189b94cefcb57e1f268e3d34db623200e0cc6ea8dd1206a53b9d3acfc2ca59",
     "analysis_sha256": "e4469841e1f91f0a890b42db82345202c018d21393c9303f2429f8b1f71153ef"
   },
-  "s1_config": "configs/ffgd/v2/hint16.json"
+  "s1_config": "configs/ffgd/v2/hint16.json",
+  "dataset_config": "configs/ffgd/v2/families.json",
+  "test96_config": "configs/ffgd/v2/test96.json"
 }

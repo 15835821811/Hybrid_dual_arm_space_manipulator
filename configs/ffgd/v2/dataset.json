@@ -1,0 +1,18 @@
+{
+  "schema": "ffgd_task_consistent_families_v2",
+  "definition": "configs/ffgd/v2/families.json",
+  "stationary_start": true,
+  "public_mode_initialization": true,
+  "uncertified_task_reserves": 0,
+  "worker_upper_bound": 8,
+  "duration_bands": [[4.5, 6.0], [6.0, 9.0], [9.0, 12.0], [12.0, 16.0]],
+  "duration_mix": {
+    "direct_roomy": [6, 5, 7, 7],
+    "path_dependent": [5, 5, 7, 8],
+    "tight_clearance": [7, 7, 11, 5],
+    "active_dynamics": [12, 8, 0, 0]
+  },
+  "training_screen": {"intervals": 96, "clearance_m": 0.001, "max_sampled_torque_ratio": 0.76},
+  "native_audit": {"seed": 625783, "fraction": 0.02, "minimum": 64, "maximum": 256},
+  "smoke": {"seed": 625747, "train_indices": [0, 1, 2, 3], "val_indices": [0]}
+}

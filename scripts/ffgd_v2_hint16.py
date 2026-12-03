@@ -45,7 +45,7 @@ def _initial_positions(path):
     return robot.Bplus @ state.qpos[robot.qpos_ids]
 
 
-def _public_case(public, private, task_id, proposal, certified, protocol, record):
+def _public_case(public, private, task_id, proposal, certified, protocol, record, *, publish_nominal=True):
     robot, initial, task, report = certified
     case = public / 'tasks' / task_id
     hidden = private / task_id
@@ -53,9 +53,10 @@ def _public_case(public, private, task_id, proposal, certified, protocol, record
     hidden.mkdir(parents=True, exist_ok=True)
     poses = [dict(asdict(pose), position=pose.position.tolist(), rotation=pose.rotation.tolist()) for pose in task.poses]
     problem = dict(schema='ffgd_public_problem_v1', id=task_id, split='DEV', initial=dict(snapshot_file='initial_state.npz'),
-                   task=dict(duration=task.duration, poses=poses, nominal_joint_goal=task.nominal_joint_goal.tolist(),
-                             terminal_policy=task.terminal_policy),
+                   task=dict(duration=task.duration, poses=poses, terminal_policy=task.terminal_policy),
                    scene=dict(spheres=[dict(center=proposal['center'].tolist(), radius=protocol['sphere_radius_m'])]))
+    if publish_nominal:
+        problem['task']['nominal_joint_goal'] = task.nominal_joint_goal.tolist()
     problem_file = case / 'problem.json'
     snapshot_file = case / 'initial_state.npz'
     atomic_json(problem_file, problem)
@@ -86,7 +87,8 @@ def _check_public_case(public, row):
     return path
 
 
-def freeze_hint16(root, work, previous, test24, protocol, spec, progress):
+def freeze_hint16(root, work, previous, test24, protocol, spec, progress, *, publish_nominal=True,
+                  seed_namespace=(), extra_excluded_starts=(), id_prefix='hint16'):
     public, private = work / 'public', work / 'offline_witnesses'
     manifest = public / 'holdout_manifest.json'
     if manifest.is_file():
@@ -108,6 +110,9 @@ def freeze_hint16(root, work, previous, test24, protocol, spec, progress):
     test24_rows = read_json(test24_manifest)['problems']
     prior.extend(_initial_positions(test24_manifest.parent / row['path']) for row in test24_rows)
     previous_families['frozen_test24'] = len(test24_rows)
+    if len(extra_excluded_starts):
+        prior.extend(extra_excluded_starts)
+        previous_families['other_development_tasks'] = len(extra_excluded_starts)
     excluded = np.asarray(prior)
     robot = Robot()
     tree, geometry = DifferentiableTree(robot), Geometry(robot)
@@ -117,7 +122,7 @@ def freeze_hint16(root, work, previous, test24, protocol, spec, progress):
     n = protocol['tasks_per_stratum']
     for slot in range(n):
         for layer, stratum in enumerate(protocol['strata']):
-            task_id = f'hint16_{stratum["name"]}_{slot+1:02d}'
+            task_id = f'{id_prefix}_{stratum["name"]}_{slot+1:02d}'
             case = public / 'tasks' / task_id
             admission = case / 'admission.json'
             ledger_file = case / 'generation_ledger.json'
@@ -130,7 +135,7 @@ def freeze_hint16(root, work, previous, test24, protocol, spec, progress):
                 durations = stratum['durations_seconds']
                 duration = durations[(slot + layer) % len(durations)]
                 for attempt in range(len(attempts), protocol['max_attempts_per_slot']):
-                    rng = np.random.default_rng(np.random.SeedSequence([protocol['seed'], layer, slot, attempt]))
+                    rng = np.random.default_rng(np.random.SeedSequence([protocol['seed'], *seed_namespace, layer, slot, attempt]))
                     start = time.perf_counter()
                     proposal, reason = propose(protocol, stratum, duration, detour, resolution, robot, tree, geometry,
                                                probe, rng, excluded)
@@ -141,7 +146,7 @@ def freeze_hint16(root, work, previous, test24, protocol, spec, progress):
                         row = _public_case(public, private, task_id, proposal, certified, protocol,
                                            dict(stratum=stratum['name'], duration_seconds=duration, nonstraight=detour,
                                                 hint_resolution_rad=resolution, successful_attempt=attempt,
-                                                certified_attempt=attempts[-1]))
+                                                certified_attempt=attempts[-1]), publish_nominal=publish_nominal)
                     atomic_json(ledger_file, attempts)
                     if reason is None:
                         break

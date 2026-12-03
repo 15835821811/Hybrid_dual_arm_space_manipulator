@@ -123,6 +123,10 @@ class PathEndpoint:
         return np.vstack(rows), velocity_map
 
     def evaluate(self, goal, mode, reaction):
+        loss, state, report, _ = self._evaluate(goal, mode, reaction)
+        return loss, state, report
+
+    def _evaluate(self, goal, mode, reaction):
         self.costs.energy_evaluations += 1
         self.costs.momentum_mass_row_evaluations += 2 * len(self.grid) - 1
         control = reference_controls(self.codec, self.prop.initial_q, goal, mode, reaction)
@@ -149,7 +153,7 @@ class PathEndpoint:
                       base_pose=state[self.robot.base_qpos].detach().tolist(),
                       base_velocity=velocity[self.robot.base_dofs].detach().tolist(),
                       terminal_residual=residual.detach().tolist(), tips=tips, loss=float(loss.detach()))
-        return loss, state, report
+        return loss, state, report, residual
 
     def step(self, previous_goal, mode, reaction, trust_radius, damping, trial_scales, metric=None):
         self.costs.gradient_evaluations += 1
@@ -218,3 +222,105 @@ def estimate_endpoint(robot, snapshot, task, *, intervals, resolution=None, trus
     return dict(schema='public_endpoint_v1', fixed=fixed, chosen=best, hypotheses=rows,
                 costs=vars(solver.costs), grid_points=len(solver.grid),
                 wall_seconds=time.perf_counter()-started)
+
+
+def endpoint_jacobian(residual, goal):
+    """Differentiate all 12 scaled world-pose residuals through the same path."""
+    basis = torch.eye(residual.numel(), dtype=residual.dtype, device=residual.device)
+    jacobian, = torch.autograd.grad(residual, goal, grad_outputs=basis, is_grads_batched=True)
+    return jacobian.detach().numpy()
+
+
+def synchronous_hints(robot, snapshot, task, *, intervals, resolution, trust_radius, damping, trial_scales,
+                      max_updates, max_trials, minimum_relative_improvement):
+    """Pair fixed-base IK with bounded 17D least squares on one public reference."""
+    if not (0 < max_updates <= 4 and 0 < max_trials <= 8 and 1 <= len(trial_scales) <= 2
+            and all(0 < scale <= 1 for scale in trial_scales) and damping > 0 and trust_radius > 0
+            and resolution > 0 and 0 <= minimum_relative_improvement < 1):
+        raise ValueError('Invalid synchronous endpoint estimator budget, bounds, or quantization')
+
+    started = time.perf_counter()
+    poses = terminal_pair(task)
+    fixed = _fixed_base(robot, snapshot, poses, resolution)
+    solver = PathEndpoint(robot, snapshot, task, intervals)
+    mode = 'synchronous'
+
+    def evaluate(q):
+        coordinate = tensor(q).requires_grad_(True)
+        _, _, report, residual = solver._evaluate(coordinate, mode, None)
+        return coordinate, residual, report
+
+    def with_reference(report):
+        goal = np.asarray(report['goal'])
+        control = reference_controls(solver.codec, solver.prop.initial_q, goal, mode)
+        return dict(report, reference_control_rad=control.tolist(), duration_seconds=task.duration)
+
+    def within_pose_limits(report):
+        errors = np.asarray(report['terminal_residual']).reshape(2, 2, 3)
+        return bool(np.all(np.linalg.norm(errors, axis=-1) <= 1.))
+
+    initial_timer = time.perf_counter()
+    q, residual, initial = evaluate(fixed['goal'])
+    initial_seconds = time.perf_counter() - initial_timer
+    initial_mass_rows = solver.costs.momentum_mass_row_evaluations
+    current = initial
+    trials, steps = [], []
+    termination = 'UPDATE_LIMIT'
+    for _ in range(max_updates):
+        if within_pose_limits(current) and current['joint_clearance_rad'] >= -1e-9:
+            termination = 'WITHIN_TASK_TOLERANCE'
+            break
+        if solver.costs.energy_evaluations - 1 >= max_trials:
+            termination = 'TRIAL_LIMIT'
+            break
+        jacobian = endpoint_jacobian(residual, q)
+        current_q = q.detach().numpy()
+        error = residual.detach().numpy()
+        row = dict(jacobian_shape=list(jacobian.shape), accepted=False, trial_count=0)
+        steps.append(row)
+        if not np.isfinite(jacobian).all() or not np.isfinite(error).all():
+            termination = 'NONFINITE_ENDPOINT_JACOBIAN'
+            break
+        try:
+            direction = np.linalg.solve(jacobian.T @ jacobian + damping * np.eye(len(q)), -jacobian.T @ error)
+        except np.linalg.LinAlgError:
+            termination = 'SINGULAR_DAMPED_ENDPOINT_SYSTEM'
+            break
+        direction *= min(1., trust_radius / max(1e-12, np.max(np.abs(direction))))
+        for scale in trial_scales:
+            if solver.costs.energy_evaluations - 1 >= max_trials:
+                break
+            trial_goal = np.clip(np.round((current_q + scale * direction) / resolution) * resolution,
+                                 robot.lower, robot.upper)
+            change = float(np.max(np.abs(trial_goal - current_q)))
+            if change <= 1e-12 or change > trust_radius + 1e-12:
+                continue
+            next_q, next_residual, report = evaluate(trial_goal)
+            row['trial_count'] += 1
+            accepted = bool(report['joint_clearance_rad'] >= -1e-9 and report['loss'] < current['loss'])
+            trials.append(dict(update=len(steps), scale=scale, maximum_joint_change_rad=change,
+                               loss=report['loss'], accepted=accepted))
+            if accepted:
+                q, residual, current = next_q, next_residual, report
+                row['accepted'] = True
+                break
+        if not row['accepted']:
+            termination = 'NO_ACCEPTABLE_TRIAL'
+            break
+
+    relative_improvement = (initial['loss'] - current['loss']) / max(initial['loss'], 1e-12)
+    improved = current is not initial and relative_improvement >= minimum_relative_improvement
+    chosen = current if improved else initial
+    receipt = dict(schema='ffgd_public_synchronous_endpoint_v2', quantization_rad=resolution,
+                   fixed=fixed, h0=with_reference(initial), h1=with_reference(chosen),
+                   status='H1_USED' if improved else 'H0_FALLBACK', termination=termination,
+                   attempted_improvement=relative_improvement, final_iterate_loss=current['loss'],
+                   updates=steps, trials=trials, grid_points=len(solver.grid),
+                   costs=dict(initial_path_evaluations=1,
+                              trial_path_evaluations=solver.costs.energy_evaluations - 1,
+                              jacobian_evaluations=len(steps), residual_adjoint_rows=12 * len(steps),
+                              propagation_mass_rows=solver.costs.momentum_mass_row_evaluations,
+                              h0_reference_mass_rows=initial_mass_rows),
+                   h0_reference_seconds=initial_seconds, wall_seconds=time.perf_counter() - started)
+    receipt['h1_over_h0_fixed_ik_wall_seconds'] = receipt['wall_seconds'] - fixed['wall_seconds']
+    return receipt

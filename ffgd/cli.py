@@ -173,6 +173,8 @@ def main(argv=None):
             from .orchestration import atomic_json
             allowed=[args.config,args.task,config['profile'],config['checkpoint'],Path(config['checkpoint']).with_suffix('.identity.json')]
             if 'snapshot_file' in submitted.get('initial',{}):allowed.append(Path(args.task).parent/submitted['initial']['snapshot_file'])
+            reference_settings=config.get('public_hint_receipt')
+            if reference_settings is not None:allowed.append(reference_settings['path'])
             sentinel=LegacySentinel(allowed_data_reads=allowed,output_directory=path,
                                     call_backend=config.get('call_audit_backend','profile'))
             try:
@@ -183,6 +185,10 @@ def main(argv=None):
                     if loaded!=config:raise ValueError('PLANNING_CONFIG_CHANGED_DURING_SETUP')
                     robot,snapshot,task,problem=load_problem(args.task)
                     if problem!=submitted:raise ValueError('PUBLIC_TASK_CHANGED_DURING_SETUP')
+                    reference=None
+                    if reference_settings is not None:
+                        from .v2.task_condition import cached_public_reference
+                        reference=cached_public_reference(reference_settings,args.task)
                     atomic_json(path/'submitted_problem.json',problem)
                     problem['initial']={'snapshot_file':'initial_state.npz'}
                     atomic_json(path/'problem.json',problem)
@@ -197,7 +203,9 @@ def main(argv=None):
                         compiled_full_step=config.get('compiled_full_step',False),
                         detailed_diagnostics=config.get('detailed_diagnostics',False),started_at=started_at,
                         use_public_hint=config.get('use_public_hint',True),total_physical_budget=config.get('total_physical_budget'),
-                        physical_coordinate_scale=config.get('physical_coordinate_scale'),selection_policy=config.get('selection_policy','v1'))
+                        physical_coordinate_scale=config.get('physical_coordinate_scale'),selection_policy=config.get('selection_policy','v1'),
+                        frontend_separate=config.get('frontend_separate',False),reference_receipt=reference,
+                        condition_task_view=config.get('condition_task_view','full_task'))
             except Exception as error:
                 from .architecture_guard import ArchitectureViolation
                 result_file=path/'planning_result.json'

@@ -40,7 +40,7 @@ def source_digest(root=ROOT):
     return digest.hexdigest()
 
 
-def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=invoke_cli):
+def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=invoke_cli, require_full_updates=True):
     command, identity = METHODS[method]
     config_path = output.parent.parent / f'{method}_plan.json'
     if command == 'benchmark':
@@ -48,7 +48,11 @@ def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=in
                         physical_budget=experiment['physical_budget'], parameter_basis=experiment['parameter_basis'],
                         optimizer_coordinate_scale=experiment['optimizer_coordinate_scale'])
         config_path = output / f'{method}_benchmark.json'
-        write_json(config_path, declared)
+        if config_path.is_file():
+            if read_json(config_path) != declared:
+                raise ValueError(f'Existing benchmark declaration differs: {config_path}')
+        else:
+            write_json(config_path, declared)
     receipt_path = output / f'{method}_receipt.json'
     if receipt_path.exists():
         receipt = read_json(receipt_path)
@@ -97,7 +101,7 @@ def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=in
         expected_network = 0 if method == 'quintic' else manifest['budget']['sampling']['steps']
         if row.get('validated') and (not row['validation']['input_unchanged'] or row['observed_network_calls'] != expected_network):
             raise ValueError(f'Validator or network evidence mismatch: {run}')
-        if row.get('validated') and method != 'bare':
+        if row.get('validated') and method != 'bare' and require_full_updates:
             if any(counters.get(CAP_COUNTERS[cap]) != experiment['physical_budget'][cap]
                    for cap in ('gradient_evaluations', 'local_metric_refreshes')):
                 raise ValueError(f'Incomplete physical updates for a validated candidate: {run}')
@@ -110,7 +114,8 @@ def run_stage(output, task_path, experiment, method, seeds, source, *, invoke=in
             validation_native_actuation_mass_calls=row.get('validation', {}).get('native_actuation_mass_calls'),
             validation_native_geometry_calls=row.get('validation', {}).get('native_geometry_distance_queries'),
         ))
-    write_json(receipt_path, receipt)
+    if not receipt_path.is_file():
+        write_json(receipt_path, receipt)
     print(f'{output.name} {method}: {outcome["valid"]}/{len(seeds)} in {unit["wall_seconds"]:.2f}s', flush=True)
     return dict(run=str(run), records=records, selection=outcome['selected_index'],
                 unit_wall_seconds=unit['wall_seconds'], planning_wall_seconds=outcome['wall_seconds'])

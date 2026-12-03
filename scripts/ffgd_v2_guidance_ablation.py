@@ -42,7 +42,7 @@ def baseline_plan(plan, bare):
     return trial
 
 
-def run_budgeted_case(folder, task, method, plan, source_root, source):
+def run_budgeted_case(folder, task, method, plan, source_root, source, *, runtime_root=None):
     folder.mkdir(parents=True, exist_ok=True)
     plan_file, receipt_file = folder / 'plan.json', folder / 'run_receipt.json'
     _replace_file(plan_file, plan)
@@ -63,16 +63,50 @@ def run_budgeted_case(folder, task, method, plan, source_root, source):
             if attempt.is_file():
                 receipt = read_json(attempt)
             else:
-                receipt = invoke_cli(folder, f'attempt_{index}', *args, cwd=source_root)
+                isolation=dict(runtime=runtime_root/f'attempt_{index}') if runtime_root is not None else {}
+                receipt = invoke_cli(folder, f'attempt_{index}', *args, cwd=source_root,
+                                     timeout=plan['budget']['max_wall_seconds']+75,
+                                     record_elapsed=plan.get('frontend_separate',False),**isolation)
                 atomic_json(attempt, receipt)
             if receipt['run'] is not None or receipt['exit_code'] & 0xffffffff != 0xc0000005:
                 break
         if receipt['run'] is None:
+            attempts=[read_json(path) for path in sorted(folder.glob('attempt_*.json'))]
+            timeout=receipt['status']=='PROCESS_TIMEOUT'
+            twice_aborted=len(attempts)==2 and all(row['exit_code']&0xffffffff==0xc0000005 for row in attempts)
+            if plan.get('frontend_separate') and (timeout or twice_aborted):
+                reason='PROCESS_TIMEOUT' if timeout else 'NATIVE_PROCESS_FAILED'
+                duration=read_json(task)['task']['duration']
+                rows=[]
+                for index,seed in enumerate(plan['budget']['seeds']):
+                    row=metrics(dict(seed=seed,index=index,status=reason),duration)
+                    rows.append(dict(row,failures=[reason],accounting=dict.fromkeys(plan['total_physical_budget'],0),
+                                     accounting_incomplete=True,noise_levels=None,pullback=[],validation_elapsed_seconds=None))
+                elapsed=sum(row['elapsed_seconds'] for row in attempts)
+                timing = dict(unit_wall_seconds=elapsed)
+                settings = plan.get('public_hint_receipt')
+                if settings is not None:
+                    from ffgd.v2.task_condition import cached_public_reference
+
+                    reference = cached_public_reference(settings, task)
+                    strategy = 'H0' if method in NONLEARNED[:2] else 'PRIMARY'
+                    frontend = reference['equivalent_wall_seconds']
+                    if reference['strategy'] != strategy or not np.isfinite(frontend) or frontend < 0:
+                        raise ValueError('Failed planning request has an invalid public frontend time or strategy')
+                    timing.update(process_attempt_seconds=elapsed, equivalent_frontend_seconds=frontend,
+                                  public_hint_receipt_sha256=settings['sha256'], unit_wall_seconds=elapsed+frontend)
+                return dict(run=None,records=rows,selection=None,v1_selection=None,**timing,
+                            runtime_attempts=attempts,public_reference_origin_sha256=None)
             raise RuntimeError(f'Budgeted planner never produced a unit receipt: {folder}')
         atomic_json(receipt_file, receipt)
     run = Path(receipt['run'])
-    unit, manifest, outcome, sentinel = [read_json(run / file) for file in (
-        'manifest.json', 'planning_manifest.json', 'planning_result.json', 'architecture_sentinel.json')]
+    try:
+        unit, manifest, outcome, sentinel = [read_json(run / file) for file in (
+            'manifest.json', 'planning_manifest.json', 'planning_result.json', 'architecture_sentinel.json')]
+    except FileNotFoundError as error:
+        if (run/'error.txt').is_file():
+            raise RuntimeError(f'The CLI failed before producing a complete planning unit. See {run / "error.txt"}') from error
+        raise
     ledger = manifest['total_physical_budget']
     seeds = plan['budget']['seeds']
     if (unit['source_hash'] != source or read_json(run/'submitted_problem.json') != read_json(task)
@@ -80,10 +114,15 @@ def run_budgeted_case(folder, task, method, plan, source_root, source):
             or ledger['total'] != plan['total_physical_budget'] or outcome['requested_candidates'] != len(seeds)
             or [row['seed'] for row in outcome['records']] != seeds or manifest['method'] != method):
         raise ValueError(f'V2 planning identity, guard, pairing or budget mismatch: {run}')
+    if plan.get('frontend_separate') and ledger.get('scope') != 'BACKEND_ONLY':
+        raise ValueError(f'Frontend work was folded into the backend update cap: {run}')
+    if runtime_root is not None and unit['resources']['reserved_cpus']!=plan['budget'].get('cpu_threads',1):
+        raise ValueError(f'CLI CPU reservation differs from the frozen method budget: {run}')
     if method not in NONLEARNED:
         check_digest(plan['checkpoint'], manifest['checkpoint']['sha256'])
     duration = read_json(task)['task']['duration']
     expected_calls = 0 if method in NONLEARNED else plan['budget']['sampling']['steps']
+    quality_scores = {item['index']:item['score'] for item in outcome.get('quality_ranking', [])}
     rows = []
     for row in outcome['records']:
         counts = row.get('total_physical_counts', ledger['frontend'])
@@ -103,23 +142,33 @@ def run_budgeted_case(folder, task, method, plan, source_root, source):
                          validation_elapsed_seconds=row.get('validation_elapsed_seconds'),
                          candidate_wall_seconds=row.get('candidate_wall_seconds'), initial_time_seconds=manifest.get('setup_wall_seconds'),
                          terminal_errors=report.get('task_errors', []), motion_quality=report.get('motion_quality'),
+                         motion_quality_score=quality_scores.get(row['index']),
                          selected=row['index'] == outcome.get('selected_index'),
                          pullback=row.get('prior_pullback_fraction_by_step', [])))
     return dict(run=str(run), records=rows, selection=outcome['selected_index'],
                 unit_wall_seconds=outcome['wall_seconds'], setup_and_process_wall_seconds=unit['wall_seconds'],
                 declared_guidance_steps=manifest['budget']['sampling']['guide_steps'],
                 initial_state_hash=manifest['initial_state_hash'], scene_hash=manifest['scene_hash'], profile=manifest['profile'],
-                v1_selection=outcome.get('v1_selected_index'))
+                v1_selection=outcome.get('v1_selected_index'),
+                public_reference_origin_sha256=manifest.get('public_reference_origin_sha256'),
+                public_hint_receipt_sha256=manifest.get('public_prior',{}).get('reference_receipt_sha256'),
+                equivalent_frontend_seconds=manifest.get('public_prior',{}).get('equivalent_frontend_seconds'),
+                independent_frontend_counts=ledger.get('independent_frontend_counts'))
 
 
 def paired_initializers(arms, bare, post):
-    stages = [stage for stage in arms.values() if stage['records'][0]['network_calls'] != 0]
+    stages = [stage for stage in arms.values() if stage['run'] is not None and any(
+        row.get('network_calls') or row.get('initial_noise_hash') is not None for row in stage['records']
+    )]
     for rows in zip(*(stage['records'] for stage in stages)):
         for field in ('initial_noise_hash', 'noise_levels'):
             values = [item[field] for item in rows if item[field] is not None]
             if values and any(value != values[0] for value in values):
                 raise ValueError(f'V2 learned methods do not share paired {field}')
+    if arms[bare]['run'] is None or arms[post]['run'] is None:
+        return 0
     bare_dir, post_dir = Path(arms[bare]['run']), Path(arms[post]['run'])
+    matches = 0
     for row in arms[bare]['records']:
         name = f"candidate_{row['candidate_index']:03d}"
         starting = post_dir / name / 'initial_free.npy'
@@ -128,6 +177,8 @@ def paired_initializers(arms, bare, post):
             with np.load(sampled, allow_pickle=False) as record:
                 if not np.array_equal(np.load(starting, allow_pickle=False), record['free']):
                     raise ValueError('V2 post-optimization did not start from the paired bare diffusion trajectory')
+            matches += 1
+    return matches
 
 
 def run_guidance_ablation(root, output, campaign, progress):

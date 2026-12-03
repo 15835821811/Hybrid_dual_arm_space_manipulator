@@ -2,6 +2,15 @@
 
 FFGD 根据初态和任务条件，从随机噪声生成 17 维双臂联合轨迹。去噪末段用自由漂浮动力学、末端世界位姿、整机净空和驱动约束精化候选。独立验收通过后，可用 MuJoCo 原生力矩执行并重放。
 
+## FFGD-V2 当前分支
+
+V2 将多模态运动先验和去噪内物理精化用于双臂世界系任务。全部 47 项研发与验证任务已核验，正式 Test96 结果、主模型权重、公开测试输入和论文草稿见发布快照。
+
+- [V2 实验结果与下载](artifacts/ffgd/v2_public/README.md) · [实验复现](docs/ffgd/V2_CAMPAIGN.md)
+- [研发规范](spec.md) · [执行计划](plan.md) · [任务清单](todo.md) · [完成状态](status.md)
+
+## V1 Test24 历史实验
+
 - [当前框架与审阅材料](paper/FFGD_WEB_REVIEW.md) · [工程进度](docs/ffgd/MASTER.md)
 - [Test24 实验报告](paper/EXPERIMENT_RESULTS_JOINT_PAIR_TEST24.md) · [冻结协议](paper/EXPERIMENT_TEST24_PROTOCOL.md)
 - [论文草稿与 LaTeX 源码](paper/README_DRAFT.md)

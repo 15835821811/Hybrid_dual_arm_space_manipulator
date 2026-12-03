@@ -1,4 +1,5 @@
 """Generate different spline motions for the same public two-tip world task."""
+from functools import lru_cache
 import time
 
 import mujoco
@@ -14,16 +15,45 @@ from ..physics import DifferentiableTree
 from ..propagation import Propagator
 from ..robot import Robot
 from ..temporal import pose_errors
-from ..trajectory import knots
+from ..trajectory import basis, knots
 from ..validation import validate
 from .family_geometry import ObstaclePlacement, scene_with_obstacle
 from .hints import TIP_OFFSET, reference_controls
 
 
 MODE_TYPES = ('continuum_first', 'rigid_first', 'coordinated_reaction', 'offset_middle', 'offset_two_times')
+PUBLIC_MODE_TYPES = ('synchronous', 'continuum_first', 'rigid_first', 'low_frequency',
+                     'coordinated_reaction', 'offset_middle', 'offset_two_times')
+
+
+@lru_cache(maxsize=8)
+def _interior_smoothness_inverse(control_count):
+    differences = np.diff(np.eye(control_count), n=2, axis=0)[:, 3:-3]
+    stiffness = differences.T @ differences + .01 * np.eye(control_count - 6)
+    return np.linalg.solve(stiffness, np.eye(len(stiffness)))
+
+
+def _waypoint_offset(control_count, phases, offsets):
+    """Interpolate joint offsets with zero position, velocity and acceleration at the ends."""
+    stencil = basis(control_count, phases, 1.)[:, 3:-3]
+    response = _interior_smoothness_inverse(control_count) @ stencil.T
+    control = np.zeros((control_count, offsets.shape[1]))
+    control[3:-3] = response @ np.linalg.solve(stencil @ response, offsets)
+    return control
 
 
 def slot_spec(index, split, config):
+    if config.get('duration_mix') is not None:
+        mixed = []
+        for category, counts in config['duration_mix'].items():
+            for bounds, count in zip(config['duration_bands'], counts):
+                mixed.extend([(category, bounds)] * count)
+        category, bounds = mixed[index*37 % len(mixed)]
+        tight = category == 'tight_clearance' or category == 'active_dynamics' and index % 3 == 0
+        detour = category == 'path_dependent' or tight and index % 2 == 1
+        return dict(index=index, id=f'v2_{split.lower()}_{index:04d}', split=split,
+                    profile=category, tight=tight, detour=detour, active=category == 'active_dynamics',
+                    obstacle='box' if index % 7 < 3 else 'sphere', durations=bounds)
     short = index % 4 >= 2
     tight = bool(index % 2)
     name = 'short' if short else 'standard'
@@ -33,7 +63,7 @@ def slot_spec(index, split, config):
                 durations=config['durations_seconds'][name])
 
 
-def _random_start(robot, start, rng, active):
+def _random_start(robot, start, rng, active, *, stationary=False):
     data = robot.new_data()
     data.qpos[robot.qpos_ids] = robot.B @ start
     frame = Rotation.from_rotvec(rng.uniform(-.22, .22, 3))
@@ -46,9 +76,10 @@ def _random_start(robot, start, rng, active):
         data.qpos[x] = shift + frame.apply(data.qpos[x])
         previous = Rotation.from_quat(data.qpos[q][[1, 2, 3, 0]])
         data.qpos[q] = (frame * previous).as_quat()[[3, 0, 1, 2]]
-    drift = (0.008, 0.022) if active else (0.003, 0.008)
-    data.qvel[robot.base_dofs[:3]] = frame.apply(rng.uniform(-drift[0], drift[0], 3))
-    data.qvel[robot.base_dofs[3:]] = rng.uniform(-drift[1], drift[1], 3)
+    if not stationary:
+        drift = (0.008, 0.022) if active else (0.003, 0.008)
+        data.qvel[robot.base_dofs[:3]] = frame.apply(rng.uniform(-drift[0], drift[0], 3))
+        data.qvel[robot.base_dofs[3:]] = rng.uniform(-drift[1], drift[1], 3)
     mujoco.mj_forward(robot.model, data)
     return data
 
@@ -87,10 +118,12 @@ class FamilyFactory:
             return None, 'SMALL_JOINT_EXCURSION'
         dt = float(robot.model.opt.timestep)
         duration = float(round(rng.uniform(*slot['durations'])/dt)*dt)
-        initial = _random_start(robot, start, rng, slot['active'])
+        initial = _random_start(robot, start, rng, slot['active'], stationary=config.get('stationary_start', False))
         snapshot = robot.snapshot(initial)
         codec = boundary_codec(robot, snapshot, duration, 24, origin='initial_position', parameter_basis='interior_cosine')
         prop = Propagator(self.tree, snapshot)
+        if config.get('stationary_start') and (np.any(initial.qvel) or np.max(abs(prop.H.numpy())) > 1e-12):
+            raise ValueError('The task-consistent family must start at rest with zero total momentum')
         uniform = np.linspace(0., duration, 75)
         grid = np.unique(np.r_[uniform, knots(24)*duration])
         direct = _joint_pair_control(start, end, 24)
@@ -158,19 +191,23 @@ class FamilyFactory:
 
 class ModeGenerator:
     """Retarget an offline path deformation with native whole-path propagation."""
-    def __init__(self, anchor, config, profile):
+    def __init__(self, anchor, config, profile, *, public_hint=None, screening=False):
         self.anchor, self.config, self.profile = anchor, config, profile
         self.robot, self.codec, self.prop, self.task = (anchor[key] for key in ('robot', 'codec', 'prop', 'task'))
         self.grid = np.unique(np.r_[np.linspace(0., self.task.duration, config['coarse_intervals']+1),
                                     knots(self.codec.n)*self.task.duration])
-        self.q0, self.qf = anchor['start'], anchor['control'][-1].copy()
+        self.q0 = self.prop.initial_q
+        self.public_reference = config.get('public_mode_initialization', False)
+        self.qf = (self.q0 if public_hint is None else public_hint.goal) if self.public_reference else anchor['control'][-1].copy()
+        self.screening = screening
         self.scratch = self.robot.restore(anchor['snapshot'])
         _, self.start_map = instantaneous_tip_jacobians(self.robot, self.scratch)
         self.endpoint_lift = _joint_pair_control(np.zeros(17), np.ones(17), self.codec.n)
         self.sync = _joint_pair_control(self.q0, self.qf, self.codec.n)
+        self.template = self.sync if self.public_reference else anchor['control']
         self.path_calls = 0
         self.metric_calls = 1
-        _, state, _ = self._evaluate(anchor['control'])
+        _, state, _ = self._evaluate(self.template)
         jac = self._jacobian(state)
         _, singular, vectors = np.linalg.svd(jac, full_matrices=True)
         self.tangent = vectors[np.count_nonzero(singular > 1e-8):].T
@@ -198,7 +235,21 @@ class ModeGenerator:
                           for pose, jac in zip(self.task.poses, map_at_end)])
 
     def _offset(self, mode, decay, rng):
-        if mode == 'coordinated_reaction':
+        time_parameters = {}
+        if mode == 'synchronous':
+            trial = self.sync
+        elif mode == 'low_frequency':
+            phase = np.arange(1, self.codec.n-5)[:, None] / (self.codec.n-5)
+            if self.public_reference:
+                warp = float(rng.uniform(-.15, .15))
+                phase = phase + warp * np.sin(np.pi * phase)
+                time_parameters['phase_warp'] = warp
+            harmonics = np.cos(np.pi * phase * np.arange(3))
+            shape = np.sin(np.pi * phase)**3 * (harmonics @ rng.normal(size=(3, 17)))
+            shape *= rng.uniform(.10, .20) / max(1e-10, np.max(np.abs(shape)))
+            trial = self.sync.copy()
+            trial[3:-3] += shape
+        elif mode == 'coordinated_reaction':
             coupling = self.start_map[self.robot.base_dofs]
             sway = rng.normal(size=17)
             co = sway - coupling.T @ np.linalg.solve(coupling @ coupling.T + 1e-6*np.eye(6), coupling@sway)
@@ -206,6 +257,15 @@ class ModeGenerator:
             trial = reference_controls(self.codec, self.q0, self.qf, mode, co)
         elif mode in MODE_TYPES[:2]:
             trial = reference_controls(self.codec, self.q0, self.qf, mode)
+        elif self.public_reference:
+            phase = float(rng.uniform(.24, .72))
+            phases = [phase]
+            offsets = [rng.uniform(-.17, .17, 17)]
+            if mode == 'offset_two_times':
+                phases.append(.80 if phase < .50 else .20)
+                offsets.append(rng.uniform(-.10, .10, 17))
+            trial = self.sync + _waypoint_offset(self.codec.n, phases, np.asarray(offsets))
+            time_parameters['waypoint_fractions'] = phases
         else:
             phase = float(rng.uniform(.24, .72))
             middle = self.q0 + _quintic_step(phase)*(self.qf-self.q0)
@@ -215,13 +275,32 @@ class ModeGenerator:
                 middle = self.q0 + _quintic_step(phase)*(self.qf-self.q0)
                 trial += _joint_pair_control(self.q0, self.qf, 24, (phase, middle+rng.uniform(-.10, .10, 17))) - self.sync
         # Subtract only the zero-start template to keep the common initial state.
-        return self.anchor['control'] + decay * (trial-self.sync)
+        return self.template + decay * (trial-self.sync), time_parameters
+
+    def _screen(self, control):
+        screen = self.config['training_screen']
+        grid = np.unique(np.r_[np.linspace(0., self.task.duration, screen['intervals']+1),
+                               knots(self.codec.n)*self.task.duration])
+        failure, terminal, clearance, torque = _screen_joint_pair(self.robot, self.anchor['geometry'], self.prop,
+                                                                  self.codec, control, grid, screen['clearance_m'])
+        errors = None
+        if failure is None:
+            errors = [pose_errors(self.robot, terminal, pose) for pose in self.task.poses]
+            if any(error[0] > pose.position_tolerance or error[1] > pose.rotation_tolerance
+                   for error, pose in zip(errors, self.task.poses)):
+                failure = 'TASK_POSE_SCREEN'
+            elif torque > screen['max_sampled_torque_ratio']:
+                failure = 'ACTUATOR_MARGIN_SCREEN'
+        return dict(status='SCREEN_VALID' if failure is None else 'SCREEN_REJECTED', validation_points=len(grid),
+                    failures=[] if failure is None else [failure], minimum_clearance=clearance,
+                    max_nominal_torque_ratio=torque, measured_terminal_errors=errors,
+                    rule='analytic_joint_bounds_and_sampled_native_world_geometry_and_torque')
 
     def propose(self, mode, attempt, seed, rng):
         begin = time.perf_counter()
         started_calls = (self.path_calls, self.metric_calls)
         decay = .84 ** attempt
-        template = self._offset(mode, decay, rng)
+        template, time_parameters = self._offset(mode, decay, rng)
         projected = self.tangent @ rng.normal(size=self.tangent.shape[1])
         projected *= rng.uniform(.035, .14)*decay/max(1e-10, np.max(abs(projected)))
         lower, upper = self.robot.lower + 1e-6, self.robot.upper - 1e-6
@@ -257,14 +336,19 @@ class ModeGenerator:
             failure = 'OFFLINE_REFINEMENT_OUTSIDE_TERMINAL_TOLERANCE'
         report = None
         if failure is None:
-            report = validate(Candidate(control, self.task.duration, seed), self.anchor['snapshot'], self.task,
-                              self.prop, self.codec, self.anchor['geometry'], self.profile)
-            if report['status'] != 'PLAN_VALID':
-                failure = '+'.join(report.get('failures', [report['status']]))
+            if self.screening:
+                report = self._screen(control)
+            else:
+                report = validate(Candidate(control, self.task.duration, seed), self.anchor['snapshot'], self.task,
+                                  self.prop, self.codec, self.anchor['geometry'], self.profile)
+            if report['status'] not in ('PLAN_VALID', 'SCREEN_VALID'):
+                failure = '+'.join(report.get('failures') or [report['status']])
         elapsed = time.perf_counter() - begin
         record = dict(path_type=mode, attempt=attempt, seed=seed, reason=failure, native_full_paths=self.path_calls-started_calls[0],
                       local_metrics=self.metric_calls-started_calls[1], solver_updates=solves, wall_seconds=elapsed,
                       validation=report, scaled_tip_residual=None if residual is None else residual.tolist())
+        if time_parameters:
+            record['template_time_parameters'] = time_parameters
         return control, path, record
 
     def describe_motion(self, control, states=None):

@@ -47,7 +47,7 @@ def selection_score(report,task):
     return max(normalized,default=0.)+report['max_nominal_torque_ratio']
 
 
-def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_intervals=None,*,measure_quality=False):
+def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_intervals=None,*,measure_quality=False,split_clearance=False):
     if getattr(propagator,'prediction_mode',None)=='full_state':
         if measure_quality:
             raise ValueError('Native V2 motion quality requires the reduced propagation contract')
@@ -132,13 +132,21 @@ def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_inter
     accelerations=codec.evaluate(z,grid,2)
     distance_queries=0
     squared_load=[]
+    separated={'minimum_self':None,'minimum_external':None}
+    scan_options={'include_continuum':True}
+    if split_clearance:scan_options['split_clearance']=True
     for i,t in enumerate(grid):
         if i%128==0:check_budget()
         d.qpos[:]=xs[i];d.qvel[:]=vs[i];mujoco.mj_forward(m,d)
         momentum=native_subtree_momentum(r,d,forward=False)-propagator.H.numpy()
         momentum_linear=max(momentum_linear,float(np.linalg.norm(momentum[:3])))
         momentum_angular=max(momentum_angular,float(np.linalg.norm(momentum[3:])))
-        scan=geometry.native_scan(d,include_continuum=True)
+        scan=geometry.native_scan(d,**scan_options)
+        if split_clearance:
+            for key, previous in separated.items():
+                gap=scan[key]
+                if gap is not None:
+                    separated[key]=gap if previous is None else min(previous,gap)
         min_continuum=min(min_continuum,scan['continuum_minimum'])
         if scan['minimum']<min_clearance:
             min_clearance=scan['minimum'];minimum_geometry_location=dict(time=float(t),pair=scan['pair'],
@@ -176,6 +184,9 @@ def validate(candidate,snapshot,task,propagator,codec,geometry,profile,max_inter
             normalized_acceleration_integral=float(np.trapz(accel_loss,grid)/task.duration),
             minimum_clearance_m=min_clearance, maximum_base_translation_m=report['maximum_base_translation_m'],
             maximum_base_rotation_rad=report['maximum_base_rotation_rad'])
+        if split_clearance:
+            report['motion_quality'].update(minimum_self_clearance_m=separated['minimum_self'],
+                                            minimum_external_clearance_m=separated['minimum_external'])
     report.update(native_geometry_distance_queries=distance_queries,native_actuation_mass_calls=len(grid))
     after=input_identity(candidate,snapshot,task)
     if before!=after:raise RuntimeError('VALIDATOR_MUTATED_INPUT')

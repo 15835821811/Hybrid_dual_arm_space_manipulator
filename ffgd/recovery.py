@@ -30,7 +30,7 @@ def resume():
     checkpoint=s.get('latest_verified_checkpoint')
     checks['checkpoint_hash']=None if checkpoint is None else Path(checkpoint['path']).exists() and hashlib.sha256(Path(checkpoint['path']).read_bytes()).hexdigest()==checkpoint['sha256']
     if active and all(v is not False for v in checks.values()) and not live_identity(active['process_identity']):
-        path=ROOT/'artifacts/ffgd/runs'/active['id'];manifest=json.loads((path/'manifest.json').read_text(encoding='utf-8'))
+        path=ORCH.parent/'runs'/active['id'];manifest=json.loads((path/'manifest.json').read_text(encoding='utf-8'))
         # A completed manifest may precede final state cleanup by milliseconds.
         # Preserve its real status; only unfinished units become interrupted.
         if manifest['status']=='RUNNING':

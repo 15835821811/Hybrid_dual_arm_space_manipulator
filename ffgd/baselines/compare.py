@@ -27,7 +27,8 @@ from ..orchestration import atomic_json, check_budget
 from ..architecture_guard import ArchitectureViolation, LegacySentinel
 from ..v2.hints import _fixed_base, estimate_endpoint, reference_controls, terminal_pair
 from ..v2.physical_budget import divide_budget, observed_totals
-from ..v2.task_condition import TASK_CONDITION_V2, bind_public_prior, encode_task
+from ..v2.task_condition import (EndpointHint, TASK_CONDITION_SCHEMAS, bind_public_prior,
+                                 cached_public_reference, encode_task, residual_codec)
 
 
 V2_NONLEARNED = ('V2_FIXED_QUINTIC', 'V2_RANDOM_SPLINE', 'V2_FLOATING_MULTIMODE')
@@ -109,6 +110,20 @@ def v2_initial(codec, robot, method, prior, seed, index):
     from ..data import _joint_pair_control, _quintic_step
     q0 = codec.reference_start[0]
     estimate = prior.get('endpoint_estimate')
+    if prior.get('shared_reference_initializer'):
+        public_hint = EndpointHint.from_estimate(estimate) if estimate is not None else None
+        goal = q0 if public_hint is None else public_hint.goal
+        if method == 'V2_FIXED_QUINTIC':
+            goal = np.asarray(prior['fixed']['goal'])
+            return quintic_initial(codec, goal, robot.lower, robot.upper, seed, index), 'fixed_base_quintic'
+        mode = ('synchronous','continuum_first','rigid_first')[index % 3]
+        control = reference_controls(codec, q0, goal, mode)
+        phase = np.arange(1, codec.n-5)[:,None]/(codec.n-5)
+        waves = np.cos(np.pi*phase*np.arange(3))
+        shape = np.sin(np.pi*phase)**3 * (waves @ np.random.default_rng(seed).normal(size=(3,17)))
+        shape *= prior['mode_amplitude_rad'] / max(float(np.max(np.abs(shape))), 1e-12)
+        control[3:-3] = np.clip(control[3:-3]+shape, robot.lower, robot.upper)
+        return codec.encode(control), mode
     if method == 'V2_FLOATING_MULTIMODE':
         choices = sorted((item for item in estimate['hypotheses'] if item['joint_clearance_rad'] >= -1.e-10),
                          key=lambda item: item['loss'])
@@ -164,6 +179,8 @@ def run_guarded(output, config_path, config, planning, *, started_at=None):
     if config['method'] == 'D_POST_OPTIMIZATION':
         checkpoint = Path(planning['checkpoint'])
         allowed.extend((checkpoint, checkpoint.with_suffix('.identity.json')))
+    if planning.get('public_hint_receipt') is not None:
+        allowed.append(planning['public_hint_receipt']['path'])
     audit = LegacySentinel(allowed_data_reads=allowed, output_directory=output,
                            call_backend=planning.get('call_audit_backend', 'profile'), allow_comparison=True)
     try:
@@ -179,27 +196,46 @@ def run(output,config,*,started_at=None):
     if method not in ('C_NONLEARNED','D_POST_OPTIMIZATION',*V2_NONLEARNED):raise ValueError('Invalid comparison method')
     planning,budget=planning_config(config['planning_config'])
     selection_policy = planning.get('selection_policy', 'v1')
-    if selection_policy not in ('v1', 'pareto_v2'):
+    if selection_policy not in ('v1', 'pareto_v2','pareto_task_consistent'):
         raise ValueError('Unknown comparison trajectory selection policy')
-    measure_quality = selection_policy == 'pareto_v2'
+    split_clearance = selection_policy == 'pareto_task_consistent'
+    measure_quality = selection_policy != 'v1'
     validation_options = {'measure_quality':True} if measure_quality else {}
+    if split_clearance:
+        validation_options['split_clearance'] = True
     torch.set_num_threads(budget.cpu_threads)
     sampling = budget.sampling
     r,snapshot,task,problem=load_problem(config['task']);profile=json.loads(Path(planning['profile']).read_text(encoding='utf-8-sig'))
+    reference = None
+    if planning.get('public_hint_receipt') is not None:
+        reference = cached_public_reference(planning['public_hint_receipt'], config['task'])
+        start -= reference['equivalent_wall_seconds']
     model=None;identity={};condition=None
     condition_schema = CONDITION_SCHEMA
     if method=='D_POST_OPTIMIZATION':
         model,checkpoint,identity=load_model(planning['checkpoint'],planning.get('device','cpu'))
         dataset=checkpoint['dataset_manifest']
         condition_schema=dataset.get('condition_schema', CONDITION_SCHEMA)
-    v2=condition_schema==TASK_CONDITION_V2 or method in V2_NONLEARNED
+    v2=condition_schema in TASK_CONDITION_SCHEMAS or method in V2_NONLEARNED
     public_prior=None
     combined_budget=None
     if v2:
         if budget.boundary_origin != 'initial_position' or budget.control_points != 24 or not sampling.feasibility_first:
             raise ValueError('V2 comparison requires the full 24-control-point feasibility-priority planner')
         if model is not None:
-            codec,checkpoint,hint,public_prior=bind_public_prior(r,snapshot,task,checkpoint,use_hint=planning.get('use_public_hint',True))
+            codec,checkpoint,hint,public_prior=bind_public_prior(r,snapshot,task,checkpoint,use_hint=planning.get('use_public_hint',True),
+                                                                reference_receipt=reference)
+        elif reference is not None:
+            expected = 'PRIMARY' if method=='V2_FLOATING_MULTIMODE' else 'H0'
+            if reference['strategy'] != expected:
+                raise ValueError('Nonlearning baseline received a different public reference strategy')
+            estimate = reference['estimate']
+            hint = EndpointHint.from_estimate(estimate) if estimate is not None else None
+            codec = residual_codec(r,snapshot,task,hint)
+            public_prior=dict(endpoint_estimate=estimate,fixed=reference['fixed'],condition_mode='public_initializer',
+                              mode_amplitude_rad=planning['nonlearned_mode_amplitude_rad'],shared_reference_initializer=True,
+                              reference_receipt_sha256=reference['receipt_sha256'],
+                              equivalent_frontend_seconds=reference['equivalent_wall_seconds'])
         else:
             codec=task_codec(r,snapshot,task,24,origin='initial_position',parameter_basis='interior_cosine')
             poses=terminal_pair(task)
@@ -212,7 +248,8 @@ def run(output,config,*,started_at=None):
             public_prior=dict(endpoint_estimate=estimate,fixed=fixed,condition_mode='public_initializer')
         if planning.get('total_physical_budget') != config['physical_budget']:
             raise ValueError('V2 comparison must declare the same total physical cap as the planner')
-        sampling,combined_budget=divide_budget(config['physical_budget'],sampling,public_prior['endpoint_estimate'])
+        sampling,combined_budget=divide_budget(config['physical_budget'],sampling,public_prior['endpoint_estimate'],
+                                               frontend_separate=planning.get('frontend_separate',False))
         budget=replace(budget,sampling=sampling)
     matched = sampling.local_metric == 'instantaneous_multispace'
     if not matched and not sampling.task_metric:
@@ -324,6 +361,7 @@ def run(output,config,*,started_at=None):
         timing_includes_setup_and_network=True,learning_benefit_status='NOT_RUN')
     if v2:
         manifest.update(public_prior=public_prior,total_physical_budget=combined_budget,physical_coordinate_scale=optimizer_scale)
+        manifest['public_reference_origin_sha256']=hashlib.sha256(codec.offset.tobytes()).hexdigest()
     manifest['selection_policy']=selection_policy
     atomic_json(output/'planning_manifest.json',manifest)
     records=[];valid=[]
@@ -437,6 +475,6 @@ def run(output,config,*,started_at=None):
         wall_seconds=time.perf_counter()-start,learning_benefit_status='NOT_RUN')
     if measure_quality:
         from ..v2.ranking import rank
-        result.update(rank(records, task))
+        result.update(rank(records, task, split_clearance=split_clearance))
     atomic_json(output/'planning_result.json',result)
     return dict(passed=bool(valid),**result)

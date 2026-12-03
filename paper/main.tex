@@ -21,30 +21,57 @@
 \renewcommand{\floatpagefraction}{0.7}
 \setlength{\bibsep}{2pt}
 \journal{Acta Astronautica}
+% T71 publishes the V2 abstract last, after its evidence and other sections.
+\newif\ifffgdvtwo
+\IfFileExists{sections/v2_abstract.tex}{\ffgdvtwotrue}{\ffgdvtwofalse}
 \begin{document}
 \begin{frontmatter}
 \title{FFGD: Multimodal Motion Priors with Physics-Guided Diffusion for Free-Floating Hybrid Dual-Arm Robots}
 \author{Anonymous authors}
 \begin{abstract}
+\ifffgdvtwo
+\input{sections/v2_abstract}
+\else
 \input{sections/00_abstract}
+\fi
 \end{abstract}
 \begin{keyword}
 Free-floating space robot \sep Hybrid dual-arm manipulation \sep Diffusion motion planning \sep Multimodal motion prior \sep Physics-guided generation
 \end{keyword}
 \end{frontmatter}
+\ifffgdvtwo
+\input{sections/02_related_work}
+\input{sections/03_system_model}
+\input{sections/v2_method}
+\input{sections/v2_experiments}
+\input{sections/v2_conclusion}
+\FloatBarrier
+\appendix
+\section*{Historical V1 development record}
+The following archived introduction, method, six-task experiments, discussion,
+conclusion, and implementation details describe V1 only. Their dataset,
+checkpoint, budgets, success counts, and claims are historical evidence; they
+are not results of the registered V2 Test96 evaluation and do not establish
+V2 learning benefit or a V2 planning-to-execution success. The current V2
+findings and their limitations are reported in the main text above.
+\input{sections/01_introduction}
+\input{sections/04_method}
+\input{sections/05_experiments}
+\input{sections/06_discussion}
+\input{sections/07_conclusion}
+\input{sections/08_appendix}
+\else
 \input{sections/01_introduction}
 \input{sections/02_related_work}
 \input{sections/03_system_model}
 \input{sections/04_method}
-\InputIfFileExists{sections/v2_method.tex}{}{}
 \input{sections/05_experiments}
-\InputIfFileExists{sections/v2_experiments.tex}{}{}
 \input{sections/06_discussion}
 \input{sections/07_conclusion}
-\InputIfFileExists{sections/v2_conclusion.tex}{}{}
 \FloatBarrier
 \appendix
 \input{sections/08_appendix}
+\fi
 \bibliographystyle{elsarticle-num}
 \bibliography{references}
 \end{document}

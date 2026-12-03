@@ -51,11 +51,22 @@ Analytical derivatives include the factors $T^{-1}$ and $T^{-2}$. The boundary c
 \label{eq:codec}
 \end{equation}
 
-The five constraints per joint remove $5\times17$ coordinates from the $24\times17$ control matrix. The remaining 323 coordinates span the entire admissible linear space. An orthogonal cosine transform reorganizes the interior coordinates, while a separate 17-dimensional block controls terminal correction. The reference $\boldsymbol c_{\mathrm{ref}}$ incorporates a public nominal joint goal $\boldsymbol q_{\mathrm{nom}}$ as its terminal coordinate origin. Terminal position is free to change under generation and guidance. For the rest-to-rest tasks considered here, the first three control points coincide at the initial configuration, and the last three share an adjustable terminal configuration.
+The five constraints per joint remove $5\times17$ coordinates from the $24\times17$ control matrix. The remaining 323 coordinates span the entire admissible linear space. An orthogonal cosine transform reorganizes the interior coordinates, while a separate 17-dimensional block controls terminal correction.
+\ifffgdvtwo
+When an auxiliary joint endpoint estimate is available, the codec constructs $\boldsymbol c_{\mathrm{ref}}$ from a rest-to-rest quintic fitted to the spline basis. The codec uses a constant initial-configuration reference when the estimate is unavailable or masked. Both references respect the same boundary constraints and leave the terminal configuration free to change.
+\else
+The reference $\boldsymbol c_{\mathrm{ref}}$ incorporates a public nominal joint goal $\boldsymbol q_{\mathrm{nom}}$ as its terminal coordinate origin. Terminal position is free to change under generation and guidance.
+\fi
+For the rest-to-rest tasks considered here, the first three control points coincide at the initial configuration, and the last three share an adjustable terminal configuration.
 
 \subsection{Task definition and feasibility}
 
-A task supplies the initial state, duration, nominal joint goal, desired world poses $X_c^*,X_r^*$, and scene geometry. These variables have distinct roles. The true endpoint $\boldsymbol q_g$ belongs to an offline motion family; $\boldsymbol q_{\mathrm{nom}}$ is the approximate condition available to the learned planner; and $X_i^*$ is the world-frame objective checked after generation. At inference, the same spline parameters determine all physical quantities,
+\ifffgdvtwo
+The public task specifies the initial state, duration, desired terminal world poses $X_c^*,X_r^*$, and scene geometry. The denoiser receives the desired poses and obstacle geometry expressed in the initial base frame. A public endpoint estimator supplies an auxiliary joint estimate to build the reference and condition the denoiser. The physical energy and independent verifier evaluate task feasibility in world coordinates.
+\else
+A task supplies the initial state, duration, nominal joint goal, desired world poses $X_c^*,X_r^*$, and scene geometry. These variables have distinct roles. The true endpoint $\boldsymbol q_g$ belongs to an offline motion family; $\boldsymbol q_{\mathrm{nom}}$ is the approximate condition available to the learned planner; and $X_i^*$ is the world-frame objective checked after generation.
+\fi
+At inference, the same spline parameters determine all physical quantities,
 
 \begin{equation}
 \boldsymbol z\longmapsto(\boldsymbol q,\dot{\boldsymbol q},\ddot{\boldsymbol q})

@@ -14,7 +14,7 @@ from ffgd.problem_io import load_problem
 from ffgd.propagation import Propagator
 from ffgd.trajectory import knots
 from ffgd.training import train
-from ffgd.v2.dataset import generate_dataset
+from ffgd.v2.dataset import generate_dataset, generation_worker_count
 from ffgd.v2.family_modes import motion_differences, motion_signature
 from ffgd.v2.history import check_digest, digest, read_json
 from ffgd_analyze_joint_pair_test import paired_change
@@ -222,6 +222,32 @@ def _condition_effects(cases, config, model, rng):
     return {name: paired_change(counts(model), counts(name), selection, len(config['candidate_seeds'])) for name in other}
 
 
+def _expansion_capacity(root, pilot, throughput, sizing, target_modes):
+    workers = generation_worker_count(sizing['proposed_worker_count'])
+    current = pilot['train']['families'] + pilot['val']['families']
+    target = sizing['conditional_scale']
+    target_families = target['train'] + target['val']
+    pending = target_families-current
+    measurements = throughput['fresh_pool_measurements']
+    if measurements:
+        work = sum(row['wall_seconds']*row['workers'] for row in measurements)
+        slots = sum(row['slots'] for row in measurements)
+        projected_hours = work/slots*pending/workers/3600.
+        timing_basis = 'OBSERVED_FRESH_S2_POOL_CHUNKS'
+    else:
+        projection = next(row for row in sizing['estimates'] if (row['train'],row['val'],row['modes'],row['attempts_per_accepted_mode'])
+                          == (target['train'],target['val'],target_modes,1.5))
+        projected_hours = projection['single_worker_wall_hours']*pending/target_families/workers
+        timing_basis = 'HINT16_THROUGHPUT_PROJECTION'
+    free_disk = shutil.disk_usage(root).free
+    estimated_write = (throughput['estimated_new_storage_bytes']*pending + current-1)//current
+    reserve = 10*1024**3
+    return dict(workers=workers, reused_families=current, additional_families=pending,
+                projected_wall_hours=projected_hours, timing_basis=timing_basis, free_disk_bytes=free_disk,
+                estimated_additional_bytes=estimated_write, resource_disk_reserve_bytes=reserve,
+                available=free_disk >= estimated_write+reserve)
+
+
 def run_ablation(root, output, campaign, progress):
     config_file = root / 'configs/ffgd/v2/prior_ablation.json'
     config = read_json(config_file)
@@ -285,7 +311,17 @@ def run_ablation(root, output, campaign, progress):
                         evidence_for_world_conditioning=reports[-1]['paired_near_rate_effects'].get('M1'))
     scaling_evidence = scale_record['evidence_for_world_conditioning']
     scale_artifacts = []
+    capacity = None
     if gate_passed and scaling_evidence is not None and scaling_evidence['ci95'][0] > 0.:
+        sizing = next(Path(item['path']) for item in state['stages']['S1']['outputs']
+                      if Path(item['path']).name == 's2_pilot_sizing.json')
+        generator = read_json(root/'configs/ffgd/v2/families.json')
+        capacity = _expansion_capacity(root, dataset, read_json(artifacts['generation_throughput.json']),
+                                        read_json(sizing), generator['target_modes'])
+        scale_record['resource_projection'] = capacity
+    if capacity is not None and not capacity['available']:
+        scale_record['status'] = 'PILOT_PRIOR_RETAINED_INSUFFICIENT_EXPANSION_STORAGE'
+    if capacity is not None and capacity['available']:
         scaling = work/'expanded_generation'/'dataset_production'
         expansion_receipt = scaling/'quality_audit.json'
         expanded_manifest = scaling/'dataset/dataset_manifest.json'

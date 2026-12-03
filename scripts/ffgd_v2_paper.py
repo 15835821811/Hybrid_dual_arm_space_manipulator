@@ -10,6 +10,7 @@ import numpy as np
 from ffgd.orchestration import atomic_json
 from ffgd.v2.history import check_digest, digest, read_json
 from ffgd_v2_guidance_ablation import stage_outputs
+from ffgd_v2_test96 import analyze as analyze_test96
 
 
 def _figure_settings():
@@ -124,9 +125,9 @@ def _audit_architecture(root, comparison, output):
 
 def _main_table(analysis):
     lines=[r'\begin{table}[tbp]',r'\centering',r'\small',
-           r'\caption{Frozen Test96 planning, native execution, and recorded-input replay.}',
+           r'\caption{Frozen Test96 planning, native execution, and complete recorded-input replay.}',
            r'\label{tab:ffgd-v2-test96}',r'\begin{tabular}{lrrrr}',r'\toprule',
-           r'Method & Valid candidates & Tasks with a valid plan & Executed & Replayed\\',r'\midrule']
+           r'Method & Valid candidates & Tasks with a valid plan & Execution valid & Replay valid\\',r'\midrule']
     for label,row in analysis['methods'].items():
         fields=[label,f"{row['candidate_passes']}/{row['candidates']}",f"{row['tasks_passed']}/{row['tasks']}",
                 str(row['native_execution'].get('EXECUTION_VALID',0)),str(row['independent_replay'].get('REPLAY_VALID',0))]
@@ -168,16 +169,72 @@ def _conclusion_text(analysis):
     verdict=analysis['primary_paired_contrasts']
     statements=[]
     for key,title in (('B4_minus_B2','the learned prior'),('B5_minus_B4','guidance during denoising'),('B5_minus_B2','the complete method')):
-        low,high=verdict[key]['ci95']
-        if low>0:
+        effect = verdict[key]
+        low,high=effect['ci95']
+        adjusted = effect['holm_p_value'] <= .05
+        if low>0 and adjusted:
             statements.append(f'The frozen tasks provide evidence of a planning acceptance gain for {title}.')
-        elif high<0:
+        elif high<0 and adjusted:
             statements.append(f'The frozen tasks favor the comparator for the contrast evaluating {title}.')
         else:
-            statements.append(f'The interval for {title} spans zero and the corresponding advantage remains inconclusive.')
-    return (r'\paragraph{World-task validation.}'+'\n'+' '.join(statements)+' '
-            'The reported planning, execution and replay outcomes apply to the declared simulation conditions, '
-            'physical thresholds and candidate budgets. The geometry results are numerical checks on the independently refined grid.\n')
+            statements.append(f'The comparison leaves a planning acceptance advantage for {title} unresolved after multiplicity adjustment.')
+    scope = ('The planning, execution and replay results apply to the stated simulation conditions, physical thresholds '
+             'and candidate budgets. Whole-robot geometry is verified numerically on the independently refined time grid.')
+    return '\n\n'.join([' '.join(statements), *_capability_limits(analysis), scope])+'\n'
+
+
+def _capability_limits(analysis):
+    """Tie unmet reference targets to recorded outcomes at their original denominator."""
+    targets=analysis['research_targets']
+    methods=analysis['methods']
+    guided=methods['B5']
+
+    def gate_counts(entries):
+        leading=Counter(entries).most_common(2)
+        return ', '.join(f'{name.lower().replace("_"," ")} ({count})' for name,count in leading)
+
+    labels = {
+        'bare_approximate_pose_rate':'the bare diffusion approximate pose rate',
+        'strict_candidate_rate':'the guided candidate acceptance rate',
+        'task_any_strict_rate':'the guided task acceptance rate',
+        'nonstraight_candidate_rate':'the guided candidate acceptance rate on nonstraight tasks',
+    }
+    evidence = {
+        'bare_approximate_pose_rate':methods['B3']['approximate_pose']['outcomes'],
+        'strict_candidate_rate':guided['failure_entries'],
+        'task_any_strict_rate':guided['failed_task_candidate_failure_entries'],
+        'nonstraight_candidate_rate':guided['nonstraight_candidates']['failure_entries'],
+    }
+    paragraphs=[]
+    for key,label in labels.items():
+        target=targets[key]
+        if target['status'] != 'BELOW_TARGET':
+            continue
+        outcomes = {name:count for name,count in evidence[key].items() if name!='near'}
+        prefix = (f"{label.capitalize()} was {target['hits']}/{target['count']} "
+                  f"({100*target['observed']:.1f}\\%) against a {100*target['target']:.0f}\\% research target.")
+        if outcomes:
+            prefix += f' The largest recorded failure counts were {gate_counts(outcomes)}.'
+        paragraphs.append(prefix)
+    for key in ('B4_minus_B2','B5_minus_B4'):
+        target=targets[key]
+        if target['status']=='BELOW_TARGET':
+            effect=analysis['primary_paired_contrasts'][key]
+            a,b=key.split('_minus_')
+            paragraphs.append(f"The observed {a} minus {b} difference was {100*target['observed']:+.2f} percentage points "
+                              f"against a {100*target['target']:.0f}-point reference. The methods favored {a} on "
+                              f"{effect['better_tasks']} tasks, favored {b} on {effect['worse_tasks']}, "
+                              f"and tied on {effect['tied_tasks']}.")
+    motion=targets['motion_quality_B5_minus_B2']
+    if motion['effect'] is None:
+        paragraphs.append('The paired motion-quality comparison requires tasks with a valid selected plan from both B2 and B5.')
+    else:
+        delta=motion['effect']
+        lo,hi=delta['ci95']
+        paragraphs.append(f"Across {motion['tasks']} tasks with valid plans from both B2 and B5, the mean B5 minus B2 "
+                          f"weighted score was {delta['difference']:+.4f} "
+                          f"(paired 95\\% interval {lo:+.4f} to {hi:+.4f}, lower scores indicate better quality).")
+    return paragraphs
 
 
 def _campaign_summary(paper, state, analysis):
@@ -216,6 +273,28 @@ def _campaign_summary(paper, state, analysis):
     for name, effect in analysis['primary_paired_contrasts'].items():
         lo,hi=[value*100 for value in effect['ci95']]
         rows.append(f"| {name.replace('_minus_',' − ')} | {100*effect['difference']:+.2f} | {lo:+.2f} 至 {hi:+.2f} | {effect['holm_p_value']:.3f} |")
+    rows.extend(['','## 预设研究目标','',
+                 '| 指标 | 实测 | 目标 | 判定 |','|---|---:|---:|---|'])
+    targets=analysis['research_targets']
+    names={'bare_approximate_pose_rate':'纯扩散近似命中','strict_candidate_rate':'去噪内引导候选严格通过',
+           'task_any_strict_rate':'去噪内引导任务成功','nonstraight_candidate_rate':'非直达候选严格通过'}
+    for key,label in names.items():
+        item=targets[key]
+        rows.append(f"| {label} | {item['hits']}/{item['count']}（{item['observed']:.1%}） | {item['target']:.0%} | "
+                    f"{'达到' if item['status']=='MET' else '低于目标'} |")
+    for key in ('B4_minus_B2','B5_minus_B4'):
+        item=targets[key]
+        rows.append(f"| {key.replace('_minus_',' − ')} | {100*item['observed']:+.2f} 个百分点 | "
+                    f"{100*item['target']:.0f} 个百分点 | {'达到' if item['status']=='MET' else '低于参考目标'} |")
+    motion=targets['motion_quality_B5_minus_B2']
+    if motion['effect']:
+        effect=motion['effect']
+        lo,hi=effect['ci95']
+        rows.extend(['',f"B2 和 B5 均有合格方案的 {motion['tasks']} 个任务中，"
+                     f"B5 的加权质量分减去 B2 为 {effect['difference']:+.4f}，"
+                     f"任务配对 95% 区间为 {lo:+.4f} 至 {hi:+.4f}。分值越低表示质量越高。"])
+    else:
+        rows.extend(['','B2 和 B5 共有合格方案的任务数为 0，配对运动质量差缺少观测。'])
     rows.extend(['','全部运行分母、失败与原始输入输出见 [实验追踪](EXPERIMENT_TRACKER_V2.md)。',''])
     destination=paper/'FFGD_V2_CAMPAIGN_RESULTS.md'
     destination.write_text('\n'.join(rows),encoding='utf-8')
@@ -228,6 +307,13 @@ def run_paper(root, output, campaign, progress):
     analysis=read_json(evidence['analysis.json'])
     check_digest(evidence['comparison.json'],analysis['comparison_sha256'])
     comparison=read_json(evidence['comparison.json'])
+    protocol_file=root/'configs/ffgd/v2/test96.json'
+    check_digest(protocol_file,comparison['inputs']['config_sha256'])
+    reproduced=analyze_test96(comparison['cases'],read_json(protocol_file))
+    saved = dict(analysis)
+    saved.pop('comparison_sha256')
+    if reproduced != saved:
+        raise ValueError('Test96 statistics changed during paper generation')
     progress(dict(operation='AUDIT_PRODUCTION_AND_RUN_REGRESSION',tasks=len(comparison['cases'])))
     architecture,regression=_audit_architecture(root,comparison,output)
     progress(dict(operation='BUILD_PAPER_FROM_VERIFIED_RESULTS'))

@@ -69,3 +69,13 @@ M4 每对使用相同源码、检查点、输入、初始噪声和 36 次网络�
 ## 2026-12-01　24 个冻结测试任务
 
 同批 72 个候选中，完整、五次优化、扩散后精化、纯扩散分别严格通过 42、39、40、0。C 减 B 的候选通过率差为 +1.39 个百分点，A 减 C 为 +2.78 个百分点，两项 95% 任务整簇区间均跨零。物理精化在本套任务上的效果成立。公开标称终点在自由漂浮传播中的偏差与纯扩散误差量级相近，当前维持训练规模并优先核验标称目标构造。 [Test24 报告](paper/EXPERIMENT_RESULTS_JOINT_PAIR_TEST24.md) · [独立评审](paper/review-traces/experiment-result-to-claim/2026-12-01_run03/handoff.md)
+
+## 2026-12-02　FFGD-V2 Test96 正式规划判定
+
+两项预注册优势均为 **no / high**。冻结结果覆盖 96 个任务和 1,728 条候选请求。学习初值后优化 B4 与非学习多模态初值 B2 相差 −20.14 个百分点，95% 区间 [−26.04, −13.89]。去噪内 B5 与扩散后优化 B4 各为 172/288，差值区间 [−3.125, +3.125] 个百分点。17 条未完成硬验收仍列在全请求分母。 [注册报告](artifacts/ffgd/v2/reports/test96.md) · [独立评审与论文交接](paper/review-traces/experiment-result-to-claim/2026-12-02_run01/handoff.md)
+
+同噪声末端诊断中，282 对有双侧测量，216 对进入严格位姿包络，172 对通过所有门。预算子集显示 B5 在 12、24 更新档分别通过 32/48 和 24/48 条候选。论文保留配对末端修正和固定协议下的规划结果，全文论断待提交稿审计。按原登记继续尝试 385 条入选计划、独立重放和应用。 [末端配对](artifacts/ffgd/v2/logs/test96_paired_terminal_correction.json) · [预算复核](artifacts/ffgd/v2/logs/t54_independent_budget_readback.json)
+
+## 2026-12-02　Test96 原生执行和独立重放
+
+独立评审给出 **yes / high**，支持冻结无接触仿真中的执行与重放能力。385 条入选轨迹均完成原生积分、通过末端门并独立全长重放。350 条同一轨迹还通过全部执行门。35 条执行失败中，34 条触发动量门，1 条触发实际加速度门。B5 完整链为 77/96 个任务，入选后的执行通过为 77/85。两个预注册规划优势维持原判定。全文论断审计待提交稿完成后进行。 [重放报告](artifacts/ffgd/v2/executions/test96/replay_report.json) · [独立评审与论文交接](paper/review-traces/experiment-result-to-claim/2026-12-02_run02/handoff.md)

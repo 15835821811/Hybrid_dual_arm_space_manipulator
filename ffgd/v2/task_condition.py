@@ -1,20 +1,26 @@
 """Versioned public condition tokens and residual coordinates for FFGD V2."""
 from dataclasses import dataclass
+import time
 
 import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation
+import torch
 
 from ..api import task_codec
 from ..contracts import PoseConstraint, TaskSpec, immutable
 from ..data import _joint_pair_control
 from ..model_io import bind_free_coordinates
+from ..physics import tensor
 from ..propagation import TargetMotion
 from ..temporal import world_goal
-from .hints import estimate_endpoint, terminal_pair
+from .hints import PathEndpoint, _fixed_base, estimate_endpoint, synchronous_hints, terminal_pair
+from .history import check_digest, read_json
 
 
 TASK_CONDITION_V2 = 'world_task_local_base_optional_float_hint_v1'
+TASK_CONDITION_HYBRID = 'free_floating_task_hybrid_v2'
+TASK_CONDITION_SCHEMAS = (TASK_CONDITION_V2, TASK_CONDITION_HYBRID)
 COORDINATE_PARTITION = (306, 17)
 CONDITION_MODES = ('hint_only', 'world_only', 'world_and_hint')
 HINT_TOKEN = 6
@@ -163,11 +169,74 @@ def _terminal_hint_task(robot, snapshot, task):
                     target_force_pulses=task.target_force_pulses)
 
 
-def bind_public_prior(robot, snapshot, task, checkpoint, *, use_hint=True):
+def estimate_task_hint(robot, snapshot, task, policy):
+    """Use the same published estimator settings for labels and planning."""
+    started = time.perf_counter()
+    terminal = _terminal_hint_task(robot, snapshot, task)
+    if terminal is None:
+        return None
+    mode = policy['strategy']
+    resolution = policy['default_quantization_rad']
+    parameters = policy['estimator_settings']
+    if mode == 'H1':
+        estimate = synchronous_hints(robot, snapshot, terminal, resolution=resolution, **parameters)
+        return dict(estimate, chosen=estimate['h1'])
+    if mode != 'H0':
+        raise ValueError(f'Unknown public hint strategy {mode}')
+    fixed = _fixed_base(robot, snapshot, terminal_pair(terminal), resolution)
+    solver = PathEndpoint(robot, snapshot, terminal, parameters['intervals'])
+    with torch.no_grad():
+        _, _, report = solver.evaluate(tensor(fixed['goal']), 'synchronous', None)
+    return dict(schema='ffgd_public_fixed_endpoint_v2', status='H0_USED', fixed=fixed, chosen=report,
+                costs=vars(solver.costs), wall_seconds=time.perf_counter()-started)
+
+
+def cached_public_reference(settings, task_file):
+    """Validate an experiment's memoized estimate against the same public inputs."""
+    from pathlib import Path
+
+    task_file = Path(task_file)
+    reference_file = Path(settings['path'])
+    check_digest(reference_file, settings['sha256'])
+    reference = read_json(reference_file)
+    if reference['schema'] != 'ffgd_shared_public_reference_v2':
+        raise ValueError('Unregistered public reference receipt')
+    check_digest(task_file, reference['public_problem_sha256'])
+    state_file = read_json(task_file)['initial'].get('snapshot_file')
+    if state_file is not None:
+        check_digest(task_file.parent/state_file, reference['public_initial_sha256'])
+    choice = settings['strategy']
+    if choice not in ('H0', 'PRIMARY'):
+        raise ValueError('Unregistered public reference choice')
+    return dict(reference[choice], receipt_sha256=settings['sha256'], policy=reference['policy'], strategy=choice)
+
+
+def bind_public_prior(robot, snapshot, task, checkpoint, *, use_hint=True, reference_receipt=None):
     """Bind inference to the same public provider, mask and residual units as training."""
-    if checkpoint['dataset_manifest'].get('condition_schema') != TASK_CONDITION_V2:
+    manifest = checkpoint['dataset_manifest']
+    schema = manifest.get('condition_schema')
+    if schema not in TASK_CONDITION_SCHEMAS:
         raise ValueError('Expected a world-task residual checkpoint')
     mode = checkpoint['v2_condition_mode']
+    if schema == TASK_CONDITION_HYBRID:
+        policy = manifest['hint_parameters']
+        if reference_receipt is None:
+            estimate = estimate_task_hint(robot, snapshot, task, policy)
+        else:
+            if reference_receipt['strategy'] != 'PRIMARY' or reference_receipt['policy'] != policy:
+                raise ValueError('Cached estimator differs from the selected training reference contract')
+            estimate = reference_receipt['estimate']
+        reference = None if estimate is None else EndpointHint.from_estimate(estimate)
+        hint = active_hint(reference, mode, use_hint)
+        status = ('NO_PUBLIC_REFERENCE_HINT' if reference is None else 'VISIBLE' if hint is not None else 'TOKEN_MASKED')
+        report = dict(status=status, hint_mask=hint is not None, condition_mode=mode, endpoint_estimate=estimate,
+                      reference_hint_used=reference is not None, shared_residual_reference=True, partition=list(COORDINATE_PARTITION))
+        if reference_receipt is not None:
+            report.update(reference_receipt_sha256=reference_receipt['receipt_sha256'],
+                          equivalent_frontend_seconds=reference_receipt['equivalent_wall_seconds'])
+        return residual_codec(robot, snapshot, task, reference), bind_free_coordinates(checkpoint, task.duration), hint, report
+    if reference_receipt is not None:
+        raise ValueError('A legacy checkpoint requires its original estimator contract')
     estimate = None
     if mode == 'world_only' or not use_hint:
         status = 'MASKED'

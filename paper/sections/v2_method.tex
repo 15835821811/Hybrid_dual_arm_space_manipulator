@@ -1,0 +1,8 @@
+\section{Task-consistent residual prior}
+For each task family we retain a public initial snapshot, two terminal world poses, a duration, and scene geometry. We obtain the targets from an offline synthetic witness and construct motion modes from a separately computed public reference. The candidate modes include synchronous motion, continuum-first and rigid-first schedules, low-frequency perturbations, reaction-coordinated offsets, and randomized intermediate joint offsets. Bounded endpoint updates target the same two world poses across modes. The same public endpoint provider supplies the auxiliary hint during training and on new tasks.
+
+The initial-base-frame tokens encode task geometry and the initial momentum at the base origin. We use $C=C_{\mathrm{ref}}+Nz$ with 24 cubic B-spline control points and 323 free coordinates. The 306 interior coordinates have zero terminal displacement. The remaining 17 coordinates can correct the joint endpoint. All three condition variants share the same reference and train a $v$-prediction model. The exact-task variant has no explicit hint token and still uses the shared reference.
+
+We apply the same full-coordinate physical update during or after DDIM sampling. Each update has a control-space trust region and checks feasibility before motion quality. Independent native validation evaluates the generated trajectory. Pareto sorting uses the feasible set, and the frozen scalar score resolves remaining choices.
+
+The selected full-scale checkpoint uses condition variant M3. The registered denoising intervention is G2, with late placement and retain\_network\_noise transport. The next state is $x_{k-1}=a_{k-1}\hat{x}_{0,g}+s_{k-1}\hat{\epsilon}_{network}$, where $\hat{\epsilon}_{network}=(x_k-a_k\hat{x}_{0})/s_k$.

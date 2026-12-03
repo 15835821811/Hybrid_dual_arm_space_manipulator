@@ -1,5 +1,5 @@
 """Build immutable, partitioned world-task families for residual diffusion."""
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 import hashlib
@@ -8,7 +8,9 @@ import multiprocessing as mp
 from pathlib import Path
 import time
 
+from filelock import FileLock
 import numpy as np
+import psutil
 from scipy.spatial import cKDTree
 import torch
 
@@ -21,14 +23,21 @@ from ..physics import DifferentiableTree
 from ..problem_io import load_problem
 from ..propagation import Propagator
 from ..robot import Robot
-from .family_modes import FamilyFactory, MODE_TYPES, ModeGenerator, motion_differences, slot_spec
+from .family_modes import FamilyFactory, MODE_TYPES, PUBLIC_MODE_TYPES, ModeGenerator, motion_differences, slot_spec
 from .hints import estimate_endpoint
 from .history import check_digest, digest, read_json
-from .task_condition import EndpointHint, TASK_CONDITION_V2, encode_task, residual_codec
+from .task_condition import (EndpointHint, TASK_CONDITION_HYBRID, TASK_CONDITION_V2, encode_task,
+                             estimate_task_hint, residual_codec)
 
 
 _FACTORY = None
 _POOL = None
+
+
+def generation_worker_count(planned):
+    cores = psutil.cpu_count(logical=False) or 1
+    available = psutil.virtual_memory().available
+    return max(1, min(planned, max(1, cores-1), available//(2*1024**3)))
 
 
 def _worker_init(config, profile, excluded, hint, folder, contract):
@@ -82,6 +91,16 @@ def _restore_anchor(output, receipt):
                 report=receipt['validation'])
 
 
+def slot_admissions(slot, config):
+    yield slot
+    for reserve in range(1, config['uncertified_task_reserves']+1):
+        yield dict(slot, id=f'{slot["id"]}_reserve{reserve}', reserve=reserve, primary_id=slot['id'])
+
+
+def _slot_seed_suffix(slot):
+    return [slot['reserve']] if 'reserve' in slot else []
+
+
 def _anchor_for_slot(output, slot, config):
     ledger_file = output / 'offline' / 'task_attempts.json'
     ledger = read_json(ledger_file) if ledger_file.is_file() else []
@@ -94,7 +113,7 @@ def _anchor_for_slot(output, slot, config):
         return _restore_anchor(output, saved), saved, ledger
     split_code = 0 if slot['split'] == 'TRAIN' else 1
     for attempt in range(len(ledger), config['max_task_attempts']):
-        seed = [config['seed'], split_code, slot['index'], attempt]
+        seed = [config['seed'], split_code, slot['index'], attempt, *_slot_seed_suffix(slot)]
         begin = time.perf_counter()
         rng = np.random.default_rng(np.random.SeedSequence(seed))
         anchor, reason = _FACTORY.propose(slot, rng)
@@ -120,8 +139,13 @@ def _measure_public_hint(public, parameters):
         guard = LegacySentinel(allowed_data_reads=allowed, call_backend='trace')
         with guard:
             robot, snapshot, task, _ = load_problem(task_file)
-            measured = estimate_endpoint(robot, snapshot, task, **parameters)
+            measured = (estimate_task_hint(robot, snapshot, task, parameters) if 'strategy' in parameters
+                        else estimate_endpoint(robot, snapshot, task, **parameters))
+        if measured is None:
+            raise ValueError('Frozen two-tip task family does not have terminal targets for the public estimator')
         report = guard.report()
+        if report['forbidden_calls'] or not report['file_audit_enforced']:
+            raise ValueError('Task family hint estimator accessed an undeclared input')
         record = dict(measured, problem_sha256=digest(task_file), snapshot_sha256=digest(state),
                       data_read_audit=dict(blocked=report['forbidden_calls'], allowed=report['allowed_data_reads'],
                                            reads=report['files_read']))
@@ -129,8 +153,11 @@ def _measure_public_hint(public, parameters):
     return EndpointHint.from_estimate(record)
 
 
-def _same_task_modes(output, slot, anchor, config, profile):
-    generator = ModeGenerator(anchor, config, profile)
+def _same_task_modes(output, slot, anchor, hint, config, profile):
+    public_modes = config.get('public_mode_initialization', False)
+    screening = config.get('training_screen') is not None and slot['split'] == 'TRAIN'
+    generator = ModeGenerator(anchor, config, profile, public_hint=hint, screening=screening)
+    mode_types = PUBLIC_MODE_TYPES if public_modes else MODE_TYPES
     controls = [anchor['control']]
     paths = [generator.describe_motion(anchor['control'])]
     rows = [dict(seed=0, mode='world_task_witness', terminal_q17=paths[0]['joints'][-1].tolist(),
@@ -139,9 +166,10 @@ def _same_task_modes(output, slot, anchor, config, profile):
     for mode_index in range(1, config['maximum_modes']):
         if len(controls) >= config['target_modes'] or (mode_index >= config['target_modes'] and len(controls) >= config['minimum_goal_modes']):
             break
-        mode = MODE_TYPES[(mode_index-1) % len(MODE_TYPES)]
+        mode = mode_types[(mode_index-1) % len(mode_types)]
         for attempt in range(config['attempts_per_mode']):
-            seed = np.random.SeedSequence([config['seed'], int(slot['split'] == 'VAL'), slot['index'], mode_index, attempt])
+            seed = np.random.SeedSequence([config['seed'], int(slot['split'] == 'VAL'), slot['index'], mode_index, attempt,
+                                           *_slot_seed_suffix(slot)])
             serial = int(seed.generate_state(1)[0])
             prefix = output / 'offline' / 'attempts' / f'm{mode_index:02d}_{attempt:02d}'
             receipt, arrays_file = prefix.with_suffix('.json'), prefix.with_suffix('.npz')
@@ -155,12 +183,16 @@ def _same_task_modes(output, slot, anchor, config, profile):
             else:
                 control, state_path, record = generator.propose(mode, attempt, serial, np.random.default_rng(seed))
                 record['mode_index'] = mode_index
-                if record['reason'] is None:
+                if state_path is not None:
                     path = generator.describe_motion(control, state_path)
                     pairwise = [motion_differences(path, old) for old in paths]
                     record['differences_to_retained_modes'] = pairwise
-                    if any(pair['joint_path_max_rad'] < config['minimum_path_difference_rad'] or
-                           pair['terminal_joint_max_rad'] < config['minimum_terminal_difference_rad'] for pair in pairwise):
+                if record['reason'] is None:
+                    require_distinct_path = any(pair['joint_path_max_rad'] < config['minimum_path_difference_rad']
+                                                for pair in pairwise)
+                    legacy_distinct_terminal = not public_modes and any(
+                        pair['terminal_joint_max_rad'] < config['minimum_terminal_difference_rad'] for pair in pairwise)
+                    if require_distinct_path or legacy_distinct_terminal:
                         record['reason'] = 'NOT_DISTINCT_FROM_RETAINED_MODES'
                     else:
                         arrays_file.parent.mkdir(parents=True, exist_ok=True)
@@ -184,7 +216,7 @@ def _views(anchor, controls, hint, slot, config):
     H = anchor['prop'].H.numpy()
     start = anchor['start']
     with_hint = residual_codec(robot, snapshot, task, hint)
-    without_hint = residual_codec(robot, snapshot, task, None)
+    without_hint = with_hint if config.get('public_mode_initialization', False) else residual_codec(robot, snapshot, task, None)
     n = len(controls)
     group = slot['index'] + (1_000_000 if slot['split'] == 'VAL' else 0)
     return dict(z=with_hint.encode(controls), z_nohint=without_hint.encode(controls), control=controls,
@@ -213,10 +245,11 @@ def generate_family(slot):
     anchor, meta, task_ledger = _anchor_for_slot(output, slot, config)
     if anchor is None:
         atomic_json(family_file, dict(slot=slot, contract=contract, kept=0, dataset_sha256=None,
-                                     task_attempts=task_ledger, mode_attempts=[], reason='NO_CERTIFIED_WITNESS'))
+                                     task_attempts=task_ledger, mode_attempts=[], reason='NO_CERTIFIED_WITNESS',
+                                     wall_seconds=time.perf_counter()-started))
         return str(family_file)
     hint = _measure_public_hint(output / 'public', hint_config)
-    controls, modes, ledger = _same_task_modes(output, slot, anchor, config, profile)
+    controls, modes, ledger = _same_task_modes(output, slot, anchor, hint, config, profile)
     _prior_npz(data_file, **_views(anchor, controls, hint, slot, config))
     public = output / 'public'
     problem = read_json(public / 'problem.json')
@@ -234,6 +267,22 @@ def generate_family(slot):
     return str(family_file)
 
 
+def _generate_slot(slot):
+    receipts = []
+    for candidate in slot_admissions(slot, _POOL['config']):
+        if _POOL['config'].get('public_mode_initialization'):
+            base = _POOL['folder'] / candidate['id']
+            base.mkdir(parents=True, exist_ok=True)
+            with FileLock(str(base / 'family.lock')):
+                receipt = generate_family(candidate)
+        else:
+            receipt = generate_family(candidate)
+        receipts.append(receipt)
+        if read_json(receipt)['kept'] > 0:
+            break
+    return receipts
+
+
 def _initial_joints(path):
     robot, snapshot, _, _ = load_problem(path)
     data = robot.restore(snapshot)
@@ -241,10 +290,11 @@ def _initial_joints(path):
 
 
 def _exclude_holdout(path):
-    rows = read_json(path)['problems']
+    manifest = read_json(path)
+    rows = manifest['problems']
     result = []
     for row in rows:
-        task_file = path.parent / row['path']
+        task_file = path.parent / manifest.get('public_root', '.') / row['path']
         check_digest(task_file, row['sha256'])
         snapshot = task_file.parent / read_json(task_file)['initial']['snapshot_file']
         check_digest(snapshot, row['initial_state_sha256'])
@@ -260,10 +310,19 @@ def _load_arrays(path):
 def _join(parts):
     if not parts:
         raise ValueError('World-task dataset has no certified families')
-    return {key: np.concatenate([part[key] for part in parts], axis=0) for key in parts[0]}
+    merged = {}
+    for key in parts[0]:
+        values = [part[key] for part in parts]
+        if key.startswith(('tokens', 'padding')):
+            width = max(value.shape[1] for value in values)
+            padding_value = key.startswith('padding')
+            values = [np.pad(value, [(0, 0), (0, width-value.shape[1])] + [(0, 0)]*(value.ndim-2),
+                             constant_values=padding_value) if value.shape[1] != width else value for value in values]
+        merged[key] = np.concatenate(values, axis=0)
+    return merged
 
 
-def _family_chunk(files, folder, number):
+def _family_chunk(files, folder, number, *, fresh_pool_measurement=None):
     receipt = folder / f'chunk_{number:03d}.json'
     arrays_file = receipt.with_suffix('.npz')
     names = [Path(file) for file in files]
@@ -288,6 +347,7 @@ def _family_chunk(files, folder, number):
         tokens = {key: arrays.pop(key) for key in ('tokens', 'tokens_nohint', 'tokens_hint_only')}
         for key, sequence in tokens.items():
             arrays[key] = np.broadcast_to(sequence, (family['kept'], *sequence.shape))
+            arrays['padding' + key[len('tokens'):]] = np.zeros(arrays[key].shape[:2], dtype=bool)
         parts.append(arrays)
     if parts:
         arrays = _join(parts)
@@ -297,33 +357,50 @@ def _family_chunk(files, folder, number):
         data_hash = None
     row = dict(families=ids, family_receipts_sha256=hashes, dataset_sha256=data_hash, path=arrays_file.name,
                retained_modes=sum(len(data['z']) for data in parts))
+    if fresh_pool_measurement is not None:
+        row['fresh_pool_measurement'] = fresh_pool_measurement
     atomic_json(receipt, row)
     return row
 
 
-def _finalize(attempt, work, families, chunks, config, profile, excluded_start, contract):
+def _finalize(attempt, work, families, chunks, config, profile, excluded_start, contract, *, shard_name='chunks'):
     rows = [read_json(path) for path in families]
-    family_totals = Counter(row['slot']['split'] for row in rows if row['kept'])
+    admitted = [row for row in rows if row['kept']]
+    family_totals = Counter(row['slot']['split'] for row in admitted)
     requested = dict(TRAIN=config['train_families'], VAL=config['val_families'])
+    shared = config.get('public_mode_initialization', False)
+    completed = Counter(row['slot']['split'] for row in rows if 'primary_id' not in row['slot'])
     mode_stats = Counter(row['kept'] for row in rows)
     stats = dict(schema='ffgd_family_quality_v1', split_certified=dict(family_totals), split_requested=requested,
                  modes_per_family=dict(sorted(mode_stats.items())),
                  task_rejection_counts=dict(Counter(r['reason'] for row in rows for r in row['task_attempts'] if r['reason'])),
                  mode_rejection_counts=dict(Counter(r['reason'] for row in rows for r in row['mode_attempts'] if r['reason'])),
-                 profile_coverage=dict(Counter(row['slot']['profile'] for row in rows if row['kept'])),
+                 profile_coverage=dict(Counter(row['slot']['profile'] for row in admitted)),
                  active_dynamics_families=sum(row['kept'] > 0 and row['slot']['active'] for row in rows),
                  nonstraight_families=sum(row['kept'] > 0 and row['slot']['detour'] for row in rows),
                  scene_types=dict(Counter(row['slot']['obstacle'] for row in rows if row['kept'])),
                  public_hints_available=sum(row.get('public_hint_available', False) for row in rows),
-                 physical_hint_spec=contract, attempted_task_families=len(rows), retained_difficult=sum(row.get('retained_difficult', False) for row in rows))
+                 physical_hint_spec=contract, attempted_task_families=len(rows),
+                 reserves_admitted=sum('reserve' in row['slot'] for row in admitted),
+                 retained_difficult=sum(row.get('retained_difficult', False) for row in rows))
     quality = attempt / 'quality_audit.json'
     atomic_json(quality, stats)
-    if dict(family_totals) != requested:
+    if dict(completed) != requested or (not shared and dict(family_totals) != requested) or not all(family_totals[s] for s in requested):
         raise ValueError(f'World-task family counts differ from the protocol: {dict(family_totals)}')
-    world_ids = [row['world_task_identity'] for row in rows]
-    if len(set(world_ids)) != len(rows):
+    world_ids = [row['world_task_identity'] for row in admitted]
+    if len(set(world_ids)) != len(admitted):
         raise ValueError('Repeated public task physics across family splits')
-    arrays = _join([_load_arrays(work / 'chunks' / chunk['path']) for chunk in chunks if chunk['dataset_sha256'] is not None])
+    parts = []
+    for chunk in chunks:
+        if chunk['dataset_sha256'] is None:
+            continue
+        shard = work / shard_name / chunk['path']
+        check_digest(shard, chunk['dataset_sha256'])
+        values = _load_arrays(shard)
+        for key in ('tokens', 'tokens_nohint', 'tokens_hint_only'):
+            values.setdefault('padding' + key[len('tokens'):], np.zeros(values[key].shape[:2], dtype=bool))
+        parts.append(values)
+    arrays = _join(parts)
     train = arrays['is_train']
     groups = arrays['group']
     if set(groups[train]) & set(groups[~train]):
@@ -336,23 +413,29 @@ def _finalize(attempt, work, families, chunks, config, profile, excluded_start, 
     minimum = config['minimum_initial_separation_rad']
     if min(nearest_val.min(), nearest_holdout.min()) < minimum:
         raise ValueError('Initial-state audit found a cross-partition near-duplicate')
-    pairs = [pair for row in rows for mode in row['modes'] for pair in mode.get('differences_to_retained_modes', [])]
+    pairs = [pair for row in admitted for mode in row['modes'] for pair in mode.get('differences_to_retained_modes', [])]
     diversity = {key: dict(minimum=float(np.min(numbers)), median=float(np.median(numbers)),
                            maximum=float(np.max(numbers)))
                  for key in pairs[0] for numbers in [[item[key] for item in pairs]]} if pairs else {}
+    evidence_levels = Counter(mode['validation']['status'] for row in admitted for mode in row['modes'])
     stats.update(minimum_train_val_initial_separation_rad=float(nearest_val.min()),
                  minimum_heldout_initial_separation_rad=float(nearest_holdout.min()),
                  duration_seconds=[float(arrays['duration'].min()), float(arrays['duration'].max())],
                  measured_pairwise_modes=len(pairs), diversity=diversity,
                  all_modes_independently_valid=all(mode['validation']['status'] == 'PLAN_VALID' and mode['validation']['input_unchanged']
-                                                   for row in rows for mode in row['modes']))
-    if not stats['all_modes_independently_valid']:
+                                                   for row in admitted for mode in row['modes']))
+    if not shared and not stats['all_modes_independently_valid']:
         raise ValueError('One or more training trajectory modes lack a strict native certificate')
+    if shared and (not np.array_equal(arrays['z'], arrays['z_nohint']) or any(
+            mode['validation']['status'] != 'PLAN_VALID' and (row['slot']['split'] != 'TRAIN'
+            or mode['validation']['status'] != 'SCREEN_VALID') for row in admitted for mode in row['modes'])):
+        raise ValueError('World-task validation or shared residual contract failed')
+    stats.update(split_completed=dict(completed), validation_levels=dict(evidence_levels),
+                 requested_shards=len(chunks), real_dynamic_coverage=sum(row['dynamic_ratio'] >= config['active_dynamics_ratio']
+                                                                       for row in admitted))
     atomic_json(quality, stats)
     dataset = attempt / 'dataset'
     dataset.mkdir(parents=True, exist_ok=True)
-    for key in ('tokens', 'tokens_nohint', 'tokens_hint_only'):
-        arrays['padding' + key[len('tokens'):]] = np.zeros(arrays[key].shape[:2], dtype=bool)
     data_file = dataset / 'prior.npz'
     _prior_npz(data_file, **arrays)
     model = Robot()
@@ -363,11 +446,18 @@ def _finalize(attempt, work, families, chunks, config, profile, excluded_start, 
                                train=dict(samples=int(train.sum()), families=family_totals['TRAIN']),
                                val=dict(samples=int((~train).sum()), families=family_totals['VAL']),
                                boundary_origin='initial_position', terminal_policy='zero_derivatives', parameter_basis='interior_cosine',
-                               free_coordinate_schema='physical_position_v1', condition_schema=TASK_CONDITION_V2,
-                               hint_policy='public_endpoints_v1', hint_parameters=contract['hint_parameters'],
+                               free_coordinate_schema='physical_position_v1',
+                               condition_schema=TASK_CONDITION_HYBRID if shared else TASK_CONDITION_V2,
+                               hint_policy='shared_public_reference_v2' if shared else 'public_endpoints_v1',
+                               hint_parameters=contract['hint_parameters'],
                                control_points=24, free_dim=323, partition=[306, 17],
-                               chunks=chunks, family_receipts=[dict(path=str(Path(p)), sha256=digest(p)) for p in families],
-                               quality_audit_sha256=digest(quality), validation_scope='INDEPENDENT_NATIVE_REFINED',
+                               chunks=chunks, family_receipts=[dict(path=str(Path(p)), sha256=digest(p))
+                                                             for p,row in zip(families,rows) if row['kept']],
+                               failed_family_receipts=[dict(path=str(Path(p)), sha256=digest(p))
+                                                       for p,row in zip(families,rows) if not row['kept']],
+                               quality_audit_sha256=digest(quality),
+                               validation_scope='TRAIN_SCREEN_AND_INDEPENDENT_NATIVE' if shared else 'INDEPENDENT_NATIVE_REFINED',
+                               completed_family_slots=dict(completed), shard_root=str(work/shard_name),
                                execution_verified=False))
     return quality, manifest, data_file
 
@@ -405,41 +495,82 @@ def generate_dataset(root, output, campaign, progress, *, expand_from=None, stat
             if pilot['contract']['source_sha256'][name] != contract['source_sha256'][name]:
                 raise ValueError(f'Expanded generation changed the task or physics contract: {name}')
         contract['parent_pilot_manifest_sha256'] = digest(expand_from)
-        for family in pilot['family_receipts']:
+        for family in [*pilot.get('failed_family_receipts', []), *pilot['family_receipts']]:
             file = Path(family['path'])
             check_digest(file, family['sha256'])
             record = read_json(file)
-            check_digest(file.parent/'offline/learning_views.npz',record['dataset_sha256'])
-            reused[record['slot']['id']] = family['path']
+            if record['kept']:
+                check_digest(file.parent/'offline/learning_views.npz',record['dataset_sha256'])
+            slot = record['slot']
+            reused.setdefault(slot.get('primary_id', slot['id']), []).append(family['path'])
     work = output.parent / 'work'
     identity = work / 'inputs.json'
     if identity.is_file() and read_json(identity) != contract:
         raise ValueError('Dataset configuration changed. Keep the existing immutable family receipts.')
     atomic_json(identity, contract)
-    chunk_size = config['chunk_families']
     tasks = [slot_spec(index, split, config) for split, count in [('TRAIN', config['train_families']), ('VAL', config['val_families'])]
              for index in range(count)]
-    workers = locked['proposed_worker_count']
+    workers = generation_worker_count(locked['proposed_worker_count'])
+    begin = time.perf_counter()
+    all_files, chunks = run_family_shards(config, profile, excluded, hint, work, contract, tasks, workers, progress,
+                                         reused=reused)
+    quality, manifest, dataset = _finalize(output, work, all_files, chunks, config, profile, excluded, contract)
+    receipt = output/'generation_throughput.json'
+    measurements = [row['fresh_pool_measurement'] for row in chunks if 'fresh_pool_measurement' in row]
+    generated_bytes = sum(file.stat().st_size for file in work.rglob('*') if file.is_file())
+    observed_slots = sum(row['slots'] for row in measurements)
+    atomic_json(receipt, dict(observed_wall_seconds=time.perf_counter()-begin, workers=workers,
+                              retained_families=len(tasks), reused_families=len(reused),
+                              retained_modes=sum(row['retained_modes'] for row in chunks),
+                              estimated_new_storage_bytes=generated_bytes+dataset.stat().st_size,
+                              fresh_pool_measurements=measurements,
+                              fresh_pool_measured_slots=observed_slots))
+    return dict(status='PASSED', outputs=[quality, manifest, dataset, receipt], budget=dict(families=len(tasks), workers=workers),
+                summary='独立世界系任务族、训练与验证分离、公开提示和有效多模态轨迹通过质量审计')
+
+
+def run_family_shards(config, profile, excluded, hint, work, contract, tasks, workers, progress, *, reused=None,
+                      shard_name='chunks', prefetch_chunks=1):
+    """Resume committed family receipts and concatenate them in the same slot order."""
+    chunk_size = config['chunk_families']
+    reused = {} if reused is None else reused
     arguments = (config, profile, excluded, hint, str(work / 'families'), contract)
     chunks = []
     all_files = []
+    split_counts = Counter()
     begin = time.perf_counter()
     with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context('spawn'), initializer=_worker_init,
                              initargs=arguments) as pool:
-        for start in range(0, len(tasks), chunk_size):
+        starts = iter(range(0,len(tasks),chunk_size))
+        pending = deque()
+
+        def queue_next():
+            start = next(starts,None)
+            if start is None:
+                return
             incoming = tasks[start:start+chunk_size]
             new_tasks = [task for task in incoming if task['id'] not in reused]
-            generated = iter(pool.map(generate_family,new_tasks,chunksize=1))
-            chunk = [reused[task['id']] if task['id'] in reused else next(generated) for task in incoming]
+            fresh = bool(new_tasks) and not any((work/'families'/task['id']).exists() for task in new_tasks)
+            queued = time.perf_counter()
+            futures = {task['id']:pool.submit(_generate_slot,task) for task in new_tasks}
+            pending.append((start,incoming,futures,fresh,queued))
+
+        for _ in range(prefetch_chunks):
+            queue_next()
+        while pending:
+            start,incoming,futures,fresh,queued = pending.popleft()
+            per_slot = [reused[task['id']] if task['id'] in reused else futures[task['id']].result() for task in incoming]
+            measure = dict(slots=len(futures), wall_seconds=time.perf_counter()-queued, workers=workers,
+                           overlaps_adjacent_shards=prefetch_chunks>1) if fresh else None
+            queue_next()
+            chunk = [receipt for receipts in per_slot for receipt in receipts]
             all_files.extend(chunk)
-            chunks.append(_family_chunk(chunk, work / 'chunks', len(chunks)))
+            chunks.append(_family_chunk(chunk, work / shard_name, len(chunks), fresh_pool_measurement=measure))
+            split_counts.update(task['split'] for task in incoming)
             progress(dict(operation='EXPAND_WORLD_TASK_FAMILIES' if reused else 'GENERATE_WORLD_TASK_FAMILIES',
-                          processed=len(all_files), requested=len(tasks), reused_families=len(reused),
+                          processed=start+len(incoming), requested=len(tasks), attempted_families=len(all_files), reused_families=len(reused),
                           chunk_count=len(chunks), workers=workers, retained_modes=sum(row['retained_modes'] for row in chunks),
+                          prefetch_chunks=prefetch_chunks,
+                          completed_train_families=split_counts['TRAIN'], completed_val_families=split_counts['VAL'],
                           elapsed_seconds=time.perf_counter()-begin))
-    quality, manifest, dataset = _finalize(output, work, all_files, chunks, config, profile, excluded, contract)
-    receipt = output/'generation_throughput.json'
-    atomic_json(receipt, dict(observed_wall_seconds=time.perf_counter()-begin, workers=workers,
-                              retained_families=len(tasks), reused_families=len(reused), retained_modes=sum(row['retained_modes'] for row in chunks)))
-    return dict(status='PASSED', outputs=[quality, manifest, dataset, receipt], budget=dict(families=len(tasks), workers=workers),
-                summary='独立世界系任务族、训练与验证分离、公开提示和有效多模态轨迹通过质量审计')
+    return all_files, chunks

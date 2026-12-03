@@ -156,11 +156,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--resume', action='store_true')
-    parser.add_argument('--through', choices=tuple(STAGES), default='S7')
+    parser.add_argument('--through', default='S7')
     parser.add_argument('--wait-for-active', action='store_true')
-    parser.add_argument('--after', choices=tuple(STAGES), help='continue only when this predecessor has a passing receipt')
+    parser.add_argument('--after', help='continue only when this predecessor has a passing receipt')
+    parser.add_argument('--validate-config', action='store_true')
+    parser.add_argument('--retry-application', choices=('T62', 'T63', 'T64'), action='append',
+                        help='explicitly retry one resource-blocked application on --resume')
     args = parser.parse_args()
-    return run(args.config.resolve(), args.resume, args.through, wait_for_active=args.wait_for_active, after=args.after)
+    if args.retry_application and (len(args.retry_application) != 1 or not args.resume or args.validate_config):
+        parser.error('--retry-application requires --resume, exactly one application, and no --validate-config')
+    retry_application = None if args.retry_application is None else args.retry_application[0]
+    path=args.config.resolve()
+    if read_json(path).get('schema') == 'ffgd_v2_campaign_v1':
+        if retry_application is not None or args.validate_config or args.through not in STAGES or (args.after is not None and args.after not in STAGES):
+            parser.error('archived campaign expects phase names S0–S7')
+        return run(path,args.resume,args.through,wait_for_active=args.wait_for_active,after=args.after)
+    from ffgd.v2.campaign import DEPENDENCIES,HANDLERS,STAGES as SPEC_STAGES,TASKS,run_units,synchronize_docs,validate_config
+    config, repository = validate_config(ROOT,path)
+    if args.validate_config:
+        print(f"{config['campaign_id']} validated {len(TASKS)} task IDs",flush=True)
+        return 0
+    through=SPEC_STAGES[args.through][-1] if args.through in SPEC_STAGES else args.through
+    after=SPEC_STAGES[args.after][-1] if args.after in SPEC_STAGES else args.after
+    if through not in TASKS or (after is not None and after not in TASKS):
+        parser.error('unknown campaign phase or task ID')
+    return run_units(ROOT,ROOT/config['output'],path,config,TASKS,DEPENDENCIES,HANDLERS,resume=args.resume,
+                     through=through,after=after,wait_for_active=args.wait_for_active,
+                     sync=synchronize_docs,repository=repository,retry_application=retry_application)
 
 
 if __name__ == '__main__':

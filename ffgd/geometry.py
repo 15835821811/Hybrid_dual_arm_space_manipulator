@@ -61,6 +61,12 @@ class Geometry:
         for body in range(1,m.nbody):
             continuum[body]=body==root or continuum[m.body_parentid[body]]
         self.continuum_pairs=continuum[self.bodies[self.pairs]].any(axis=1)
+        robot_subtree=np.zeros(m.nbody,dtype=bool)
+        for body in range(1,m.nbody):
+            robot_subtree[body]=body==r.base_body or robot_subtree[m.body_parentid[body]]
+        robot_sides=robot_subtree[self.bodies[self.pairs]]
+        self.self_pairs=robot_sides.all(axis=1)
+        self.external_pairs=robot_sides[:,0] != robot_sides[:,1]
         self.policy_hash=hashlib.sha256(json.dumps(dict(ids=self.ids.tolist(),pairs=self.pairs.tolist(),excluded=self.excluded),sort_keys=True).encode()).hexdigest()
 
     def boxes(self,kin):
@@ -91,21 +97,31 @@ class Geometry:
             values.append(mujoco.mj_geomDistance(m,d,int(self.ids[a]),int(self.ids[b]),distmax,witness))
         return np.asarray(values)
 
-    def native_scan(self,data,*,include_continuum=False):
+    def native_scan(self,data,*,include_continuum=False,split_clearance=False):
         """Exact minimum with conservative sphere pruning; no contact-list shortcut."""
         m=self.robot.model;mujoco.mj_kinematics(m,data)
         a,b=self.ids[self.pairs].T
         lower=np.linalg.norm(data.geom_xpos[b]-data.geom_xpos[a],axis=1)-m.geom_rbound[a]-m.geom_rbound[b]
         best=10.;pair=None;queries=0;continuum_best=10.
+        self_best=10. if split_clearance and self.self_pairs.any() else None
+        external_best=10. if split_clearance and self.external_pairs.any() else None
         for index in np.argsort(lower):
-            if lower[index]>max(best,continuum_best if include_continuum else best):break
+            cutoff=max(best,continuum_best) if include_continuum else best
+            if self_best is not None:cutoff=max(cutoff,self_best)
+            if external_best is not None:cutoff=max(cutoff,external_best)
+            if lower[index]>cutoff:break
             continuum=include_continuum and self.continuum_pairs[index]
-            if lower[index]>best and (not continuum or lower[index]>continuum_best):continue
+            inspect_self=self_best is not None and self.self_pairs[index] and lower[index]<=self_best
+            inspect_external=external_best is not None and self.external_pairs[index] and lower[index]<=external_best
+            if lower[index]>best and (not continuum or lower[index]>continuum_best) and not (inspect_self or inspect_external):continue
             value=mujoco.mj_geomDistance(m,data,int(a[index]),int(b[index]),10.,None);queries+=1
             if value<best:best=float(value);pair=[int(a[index]),int(b[index])]
             if continuum and value<continuum_best:continuum_best=float(value)
+            if inspect_self and value<self_best:self_best=float(value)
+            if inspect_external and value<external_best:external_best=float(value)
         result=dict(minimum=best,pair=pair,queries=queries,capped=best>=10.)
         if include_continuum:result['continuum_minimum']=continuum_best
+        if split_clearance:result.update(minimum_self=self_best,minimum_external=external_best)
         return result
 
     def catalog(self):

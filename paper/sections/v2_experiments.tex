@@ -1,0 +1,176 @@
+\section{Registered task-consistent experiments}
+The final dataset contains 4094 training families and 512 validation families, with 24915 retained trajectories.
+\paragraph{Training paths and physical screening}
+Generation processed 4096 training and 512 validation family slots and retained 22123 and 2792 trajectories, respectively. 3563 families retained six paths and 374 difficult families retained fewer than four. 2 slots had no retained path. The dataset contains 6886 natively accepted and 18029 screened paths. An audit of the screened paths obtained strict native passes for 256/256 sampled paths. The normalizer used 22123 training rows. The final model ran for 13000 training updates. Across 58386 measured within-family path pairs, the medians of the maximum differences were 0.199 rad in joint coordinates, 0.155 m in tip position and 0.0090 rad in base orientation.
+
+\paragraph{Numerical agreement}
+The differentiable and native implementations evaluated the same reduced equations on one normalized stationary-start path scaled to 4.5, 5.5, 10, 14, 16 seconds. The largest differences in generalized position and velocity components were \(4.44\times10^{-16}\) and \(1.30\times10^{-15}\), respectively. The maximum torque difference across 67 drive channels was \(7.03\times10^{-14}\)~N\,m. All 5 durations satisfied the frozen propagation, momentum and torque tolerances on the common grid.
+
+Across 4606 certified reference motions, 1093 reached the 0.30 fraction of the velocity limit, 0 reached that fraction of the acceleration limit, and 0 reached that fraction of the strict torque limit.
+In the 16-task development diagnostic, H1 changed unguided near-envelope coverage by +91.67 percentage points with a 95\% interval [+85.42, +97.92]. The registered development decision selected H1 (Fig.~\ref{fig:v2-hint16}).
+\begin{figure}[t]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/ffgd_v2_hint16.pdf}
+\caption{Paired endpoint errors on the Hint16 development tasks. (a) Worst-tip position error of 16 synchronous references under free-floating propagation. H0 uses a fixed-base estimate and H1 estimates the endpoint with synchronous free-floating propagation. (b,c) Worst-tip terminal position and orientation errors after unguided diffusion with the same three seeds per task and V1 checkpoint. Connecting lines link the same task in (a) or task and seed in (b,c). Horizontal bars mark medians. A near-envelope hit requires errors of at most 20\,mm and $3.5^\circ$ at both tips. Strict planning acceptance also requires all physical gates. The strict pass counts were 0/48 (H0) and 0/48 (H1).}
+\label{fig:v2-hint16}
+\end{figure}
+The independent Test96 suite fixes 96 tasks in four strata and three candidate seeds per method. The design compares six methods with a shared native verifier. A planning result requires both tips within 5 mm and one degree with all frozen physical gates satisfied.
+
+\begin{table}[t]\centering
+\caption{Strict planning acceptance on the registered Test96 suite.}
+\label{tab:v2-test96}
+\begin{tabular}{lrr}\toprule Method & Candidates & Tasks \\ \midrule
+B0 & 160/288 & 61/96 \\
+B1 & 163/288 & 66/96 \\
+B2 & 230/288 & 89/96 \\
+B3 & 0/288 & 0/96 \\
+B4 & 172/288 & 84/96 \\
+B5 & 172/288 & 85/96 \\
+\bottomrule\end{tabular}
+\end{table}
+
+The approximate terminal envelope requires both tips within 20\,mm and \(3.5^\circ\). B3 reached it in 5/288 requests with a registered research target of 60\%. Table~\ref{tab:v2-terminal-coverage} counts all requests, including unmeasured poses.
+\begin{table}[t]\centering\small
+\caption{Test96 terminal pose coverage. The three miss columns count measured poses outside the approximate envelope.}
+\label{tab:v2-terminal-coverage}
+\begin{tabular}{lrrrrr}\toprule Method & Near & Pos. only & Rot. only & Both & Unmeasured \\ \midrule
+B0 & 273/288 & 11 & 0 & 0 & 4 \\
+B1 & 272/288 & 13 & 0 & 0 & 3 \\
+B2 & 284/288 & 4 & 0 & 0 & 0 \\
+B3 & 5/288 & 173 & 0 & 110 & 0 \\
+B4 & 266/288 & 7 & 1 & 10 & 4 \\
+B5 & 258/288 & 10 & 1 & 13 & 6 \\
+\bottomrule\end{tabular}\end{table}
+
+\paragraph{Unguided terminal coverage by seed}
+The public estimate reached the same envelope on its coarse floating-base reference in 96/96 tasks, with 96 estimates available. Independent native validation measures the subsequently sampled B3 splines. The position and orientation statistics below take the maximum over the two tips for each candidate.
+Seed 802541 gave 0/96 approximate matches with 96/96 measured poses. The median errors were 36.34\,mm and \(2.95^\circ\).
+Seed 802573 gave 5/96 approximate matches with 96/96 measured poses. The median errors were 29.00\,mm and \(1.62^\circ\).
+Seed 802577 gave 0/96 approximate matches with 96/96 measured poses. The median errors were 160.16\,mm and \(15.26^\circ\).
+The seed breakdown describes the fixed noise draws shared across the registered tasks.
+
+The matched B3 to B5 terminal diagnostic has measurements for 282/288 candidate pairs. 216 moved from outside to within both strict terminal tolerances. 172 of those passed every native gate. B5 includes additional physical calls on the matched initial noise and DDIM schedule.
+The 44 remaining rejections after pose alignment include acceleration (28), geometry (19), q17 (3), velocity (12). Each candidate can fail more than one gate.
+
+Each optimized request has up to 12 gradient evaluations, 12 local metric refreshes, and 36 physical cost evaluations. The shared endpoint computation is accounted for separately and charged once to each method clock.
+The primary contrasts use independent-task stratified paired intervals and two Holm-adjusted tests.
+
+B0 recorded 284/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B1 recorded 285/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B2 recorded 288/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B3 recorded 288/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B4 recorded 284/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B5 recorded 282/288 independent candidate verdicts, 0 infrastructure failures, and 0 registered budget-limited requests.
+B4$-$B2 changes strict candidate acceptance by -20.14 percentage points with a 95\% interval [-26.04, -13.89] and Holm-adjusted $p=6.843\times 10^{-8}$.
+The registered operational criterion for learned initialization was unmet. Independent hard verdicts were complete for 92 of 96 task pairs, which limits physical attribution.
+B5$-$B4 changes strict candidate acceptance by +0.00 percentage points with a 95\% interval [-3.12, +3.12] and Holm-adjusted $p=1.0000$.
+The registered operational criterion for within-denoising timing was unmet. Independent hard verdicts were complete for 90 of 96 task pairs, which limits physical attribution.
+
+On the 16 preregistered budget tasks, the 6, 12, and 24 update caps yielded 35, 37, 37 strict passes for B2, 27, 32, 37 for B4, and 27, 32, 24 for B5 out of 48 candidate requests per method and cap in that order.
+B5 had a strict pass on 15/16 tasks at 12 updates and 11/16 at 24 updates. Its limited mean first-pass times were 73.52 and 203.51 s respectively.
+
+Figure~\ref{fig:v2-registered-planning} shows strict acceptance and the task-cluster intervals. Figures~\ref{fig:v2-budget} and~\ref{fig:v2-controlled-budgets} give the physical-budget and time comparisons. Figures~\ref{fig:v2-failure-gates} and~\ref{fig:v2-motion-quality} show recorded failure gates and accepted motion quality.
+\begin{figure}[tbp]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/registered_planning.pdf}
+\caption{Strict planning acceptance and paired effects on Test96. (a) Each method has 288 candidate requests and 96 tasks. Incomplete verdicts remain in the request denominator. (b) Paired differences in strict candidate pass rates with 95\% intervals from resampling tasks within strata. B4 minus B2 and B5 minus B4 are primary contrasts. The dashed vertical line marks the practical point-estimate threshold. The joint criterion also requires a positive interval lower bound and a Holm-adjusted $p<0.05$ for the primary contrast.}
+\label{fig:v2-registered-planning}
+\end{figure}
+\begin{figure}[tbp]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/ffgd_v2_budget.pdf}
+\caption{Task acceptance as a function of cumulative physical charges and planning time on Test96. The physical curve jointly limits gradients, metric refreshes and cost evaluations. The planning clock includes equivalent public endpoint estimation and native validation.}
+\label{fig:v2-budget}
+\end{figure}
+\begin{figure}[tbp]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/controlled_budget_subsets.pdf}
+\caption{Strict candidate acceptance (a), tasks with a strict pass (b), and limited mean time to the first strict pass (c). The 16 preregistered tasks have three paired seeds each, for 48 candidate requests per method and cap. Equal acceptance rates share marker positions in (a) and (b). At gradient cap $k$, the metric-refresh cap is $k$ and the cost-evaluation cap is $3k$. The time includes public endpoint estimation and native planning validation. Tasks without a strict pass contribute 450 s. B3 reuses the same bare candidates at all caps.}
+\label{fig:v2-controlled-budgets}
+\end{figure}
+\begin{figure}[tbp]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/ffgd_v2_failures.pdf}
+\caption{Recorded failure gates and unresolved statuses for Test96 candidate requests. A candidate can contribute to multiple gates. Unresolved requests with empty gate lists appear under their terminal status.}
+\label{fig:v2-failure-gates}
+\end{figure}
+\begin{figure}[tbp]\centering
+\includegraphics[width=.94\linewidth]{../artifacts/ffgd/v2/figures/ffgd_v2_pareto.pdf}
+\caption{Peak nominal torque as a percentage of the channel limit and time-averaged squared acceleration normalized to joint limits. Each method contributes its own strictly accepted Test96 candidates. Crosses mark the candidates selected after hard validation.}
+\label{fig:v2-motion-quality}
+\end{figure}
+
+The condition comparison is a development-set selection study. M0 is a historical checkpoint reference; M1--M3 share the public residual reference. M2 removes the explicit hint token, so this comparison measures the marginal effect of explicit condition tokens, not the absence of all hint information.
+\begin{table}[t]\centering
+\caption{Development condition comparison; these are not Test96 results.}
+\begin{tabular}{lrr}\toprule Variant & Bare near & Guided strict \\ \midrule
+M0 & 45/48 & 38/48 \\
+M1 & 2/48 & 46/48 \\
+M2 & 3/48 & 44/48 \\
+M3 & 7/48 & 46/48 \\
+\bottomrule\end{tabular}\end{table}
+A separate audit of 4 development tasks measured pairwise maximum joint and tip distances on a common time grid. The comparison uses final candidates, including rejected candidates. B3 contributes unguided outputs. B1, B2, B4, and B5 contribute their physically refined outputs.
+\begin{table}[t]\centering
+\caption{Final-candidate spread on the development tasks. The two distance columns average the pairwise maxima.}
+\label{tab:v2-development-paths}
+\begin{tabular}{lrrr}\toprule Method & Pairs & Joint (rad) & Tip (m) \\ \midrule
+B1 & 12/12 & 0.281 & 0.362 \\
+B2 & 12/12 & 0.252 & 0.305 \\
+B3 & 12/12 & 0.115 & 0.067 \\
+B4 & 12/12 & 0.157 & 0.142 \\
+B5 & 12/12 & 0.213 & 0.235 \\
+\bottomrule\end{tabular}\end{table}
+The mechanism audit records nonfinal physical updates and subsequent network consumption separately from performance. The verified intervention modes were G2, G3, G4. Observed mechanism use alone does not establish a learned-prior or timing advantage.
+
+The development selection ranked within-denoising configurations by strict task passes, then strict candidate passes and registered order. G2 passed 11/12 tasks and 29/36 candidates. Post-sampling optimization G1 passed 11/12 tasks and 30/36 candidates on the same development set.
+
+\begin{table}[t]\centering
+\caption{Native execution and independent replay on Test96; a complete chain requires both on the same selected plan.}
+\begin{tabular}{lrrrrr}\toprule Method & Selected & No plan & Execution valid & Replay valid & Complete chains \\ \midrule
+B0 & 61 & 35 & 56 & 61 & 56 \\
+B1 & 66 & 30 & 58 & 66 & 58 \\
+B2 & 89 & 7 & 83 & 89 & 83 \\
+B3 & 0 & 96 & 0 & 0 & 0 \\
+B4 & 84 & 12 & 76 & 84 & 76 \\
+B5 & 85 & 11 & 77 & 85 & 77 \\
+\bottomrule\end{tabular}\end{table}
+Replay consistency is not itself task success: a failed execution may also be replayed consistently. Methods with no selected plan have no execution observation; no execution success rate is defined for a zero denominator.
+
+B0 outcomes. Plan recorded no valid candidate (35), plan valid (61). Execution recorded execution valid (56), failed (5), not run no plan (35). Replay recorded not run no plan (35), replay valid (61).
+Gate readings cover 5/5 failed execution requests.
+Failed gates include world angular momentum (4), world linear momentum (5). A request can fail multiple gates.
+
+B1 outcomes. Plan recorded no valid candidate (30), plan valid (66). Execution recorded execution valid (58), failed (8), not run no plan (30). Replay recorded not run no plan (30), replay valid (66).
+Gate readings cover 8/8 failed execution requests.
+Failed gates include world angular momentum (7), world linear momentum (7). A request can fail multiple gates.
+
+B2 outcomes. Plan recorded no valid candidate (7), plan valid (89). Execution recorded execution valid (83), failed (6), not run no plan (7). Replay recorded not run no plan (7), replay valid (89).
+Gate readings cover 6/6 failed execution requests.
+Failed gates include world angular momentum (5), world linear momentum (6). A request can fail multiple gates.
+
+B3 outcomes. Plan recorded no valid candidate (96). Execution recorded not run no plan (96). Replay recorded not run no plan (96).
+
+B4 outcomes. Plan recorded no valid candidate (12), plan valid (84). Execution recorded execution valid (76), failed (8), not run no plan (12). Replay recorded not run no plan (12), replay valid (84).
+Gate readings cover 8/8 failed execution requests.
+Failed gates include world angular momentum (7), world linear momentum (6). A request can fail multiple gates.
+
+B5 outcomes. Plan recorded no valid candidate (11), plan valid (85). Execution recorded execution valid (77), failed (8), not run no plan (11). Replay recorded not run no plan (11), replay valid (85).
+Gate readings cover 8/8 failed execution requests.
+Failed gates include mapped q67 acceleration ratio (1), planner acceleration ratio (1), world angular momentum (6), world linear momentum (4). A request can fail multiple gates.
+
+\begin{table}[t]\centering
+\caption{Medians over completed native horizons with quality readings, including executions that failed acceptance. Terminal errors are the larger of the two tip errors. Joint tracking is the peak absolute error across the 67 low-level joints. Torque is the peak raw command relative to the channel limit.}
+\begin{tabular}{lrrrrrr}\toprule Method & Measured/selected & Tip (mm) & Tip (deg) & Joint (deg) & Gap (mm) & Torque (\%) \\ \midrule
+B0 & 61/61 & 3.741 & 0.651 & 0.004 & 8.467 & 4.713 \\
+B1 & 66/66 & 3.710 & 0.646 & 0.003 & 8.466 & 4.171 \\
+B2 & 89/89 & 3.082 & 0.311 & 0.001 & 8.466 & 1.560 \\
+B3 & 0/0 & -- & -- & -- & -- & -- \\
+B4 & 84/84 & 3.369 & 0.647 & 0.002 & 8.467 & 2.342 \\
+B5 & 85/85 & 3.323 & 0.651 & 0.003 & 8.466 & 3.837 \\
+\bottomrule\end{tabular}\end{table}
+Per-task readings and their coverage, including base excursion and linear and angular momentum residuals, are recorded in the native execution quality artifact.
+B2 and B5 both recorded full-horizon measurements on 82 common tasks. The median paired difference in maximum tip position error (B5 minus B2) was +0.270 mm on those tasks.
+
+The rigid approach application records plan status no valid candidate, execution status not run no plan, replay status not run no plan.
+
+The continuum waypoints application records plan status no valid candidate, execution status not run no plan, replay status not run no plan.
+
+The cooperative application records plan status plan valid, replay status replay valid, execution status execution valid.
+
+The applications use contact-free simulation. The waypoint protocol supplies the trained network with terminal-pair conditions and gives the physical objective the intermediate targets at inference. Checkpoint training uses terminal tasks.
+The final claim matrix records source paths, JSON fields, and SHA256 identities alongside the preserved T55 planning matrix.

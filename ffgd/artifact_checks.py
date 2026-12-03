@@ -1,4 +1,6 @@
 """Independent CLI consumers of saved candidate and native execution inputs."""
+from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 import numpy as np
@@ -107,7 +109,11 @@ def replay_saved(output,execution_directory):
     r,snapshot=refine_physics(r,snapshot,provenance.get('physics_substeps',1))
     if r.model_hash!=provenance.get('execution_model_hash',r.model_hash):raise ValueError('EXECUTION_MODEL_IDENTITY_MISMATCH')
     filename='execution.npz' if (root/'execution.npz').exists() else 'execution_partial.npz'
-    with np.load(root/filename) as data:bundle={k:data[k] for k in data.files}
+    recorded = (root/filename).read_bytes()
+    source_digest = sha256(recorded).hexdigest()
+    with BytesIO(recorded) as stream, np.load(stream,allow_pickle=False) as data:
+        bundle = {key:data[key] for key in data.files}
+    del recorded
     if len(bundle['states'])!=len(bundle['ctrl'])+1:raise ValueError('INCOMPLETE_INTEGRATION_INPUT_LEDGER')
     np.testing.assert_array_equal(snapshot.state,bundle['initial_state'])
     report=replay(r,bundle,snapshot)
@@ -115,7 +121,7 @@ def replay_saved(output,execution_directory):
     bounds=inspect_state_bounds(r,bundle,provenance['profile'])
     return dict(passed=report['max_state_abs']<=provenance['profile']['replay_state_atol'],source=str(root),replay=report,
                 actual_state_bounds=bounds,actual_state_bounds_passed=all(bounds['gates'].values()),
-                model_hash=r.model_hash,source_reports_modified=False,source_file=filename,
+                model_hash=r.model_hash,source_reports_modified=False,source_file=filename,source_sha256=source_digest,
                 scope='replay of recorded inputs only; does not establish execution completion or task success')
 
 
